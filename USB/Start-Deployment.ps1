@@ -1,0 +1,37 @@
+#Requires -Version 5.1
+#Requires -RunAsAdministrator
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory=$true)][string]$SourceIso,
+    [Parameter(Mandatory=$true)][ValidateSet('Home','Pro')][string]$Edition,
+    [switch]$WithUpdates,
+    [switch]$PrepareUsb
+)
+$ErrorActionPreference='Stop'
+Write-Host 'OsamkaOS - experimental image build'
+Write-Host 'The original ISO and live Windows will not be modified.'
+Write-Host "Edition: $Edition | Updates: $([bool]$WithUpdates) | USB: $([bool]$PrepareUsb)"
+$work=(Read-Host 'Existing local NTFS work directory (30 GiB free minimum)').Trim().Trim('"')
+if (-not $work) {throw 'Cancelled: no work directory.'}
+$params=@{SourceIso=$SourceIso;Edition=$Edition;OutputDirectory=$work;Apply=$true;PassThru=$true}
+if ($WithUpdates) {
+    Write-Host 'Use a trusted local package plan with independently verified SHA-256 values.'
+    Write-Host 'A download receipt is NOT a package plan. No automatic fallback to unpatched mode.'
+    $plan=(Read-Host 'Full path to trusted servicing plan JSON').Trim().Trim('"')
+    if (-not $plan) {throw 'Cancelled: update integration selected but package plan missing.'}
+    if ((Read-Host 'Type ESU to confirm applicable Windows 10 ESU entitlement') -cne 'ESU') {throw 'Cancelled: entitlement not confirmed.'}
+    $params.PackagePlan=$plan
+    $params.ConfirmEsuEntitlement=$true
+}
+if ((Read-Host 'Type BUILD to create a new candidate WIM') -cne 'BUILD') {throw 'Cancelled.'}
+$reports=@(& (Join-Path $PSScriptRoot 'Build-InstallImage.ps1') @params -Confirm:$false)
+if ($reports.Count -ne 1 -or $reports[0] -isnot [string] -or -not (Test-Path -LiteralPath $reports[0] -PathType Leaf)) {throw 'Build did not return a successful report. USB preparation not started.'}
+$reportPath=$reports[0]
+Write-Host "Build report: $reportPath"
+if ($PrepareUsb) {
+    Write-Host 'An empty FAT32 USB is required. Existing data will not be erased by this launcher.'
+    & (Join-Path $PSScriptRoot 'Prepare-InstallUSB.ps1') -SourceIso $SourceIso -BuildReport $reportPath -Apply
+} else {
+    Write-Host 'Build only: no USB writes requested.'
+}
+Write-Host 'Experimental workflow finished. Check the reports; boot and final Windows servicing remain unverified.'
