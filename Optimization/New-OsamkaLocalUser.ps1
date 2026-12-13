@@ -2,11 +2,16 @@
 #Requires -RunAsAdministrator
 [CmdletBinding(SupportsShouldProcess=$true,ConfirmImpact='High')]
 param(
-    [Parameter(Mandatory=$true)][string]$Name,
+    [Parameter(Mandatory=$true,ParameterSetName='Name')][string]$Name,
+    [Parameter(Mandatory=$true,ParameterSetName='Hex')][ValidatePattern('^(?:[0-9A-Fa-f]{4}){1,20}$')][string]$NameHex,
     [switch]$Administrator,
     [switch]$Apply
 )
 $ErrorActionPreference='Stop'
+if ($NameHex) {
+    $bytes=[byte[]]@(for ($i=0;$i -lt $NameHex.Length;$i+=2) {[Convert]::ToByte($NameHex.Substring($i,2),16)})
+    $Name=[Text.Encoding]::Unicode.GetString($bytes)
+}
 if (-not [Environment]::Is64BitProcess) {throw 'Use x64 Windows PowerShell.'}
 $os=Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
 if ($os.CurrentBuildNumber -ne '19045' -or $os.DisplayVersion -ne '22H2') {throw 'Expected installed Windows 10 22H2.'}
