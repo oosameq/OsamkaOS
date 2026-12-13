@@ -70,17 +70,19 @@ if ($Restore) {
     if (-not $Apply) {Write-Host 'Restore preview only.';return}
     if (-not $PSCmdlet.ShouldProcess($sid,'Restore user profile values')) {return}
     if ((Read-Host 'Type RESTORE PROFILE') -cne 'RESTORE PROFILE') {throw 'Cancelled.'}
+    $conflicts=0
     foreach ($entry in @($journal.changes)) {
         $d=$definitions | Where-Object id -eq $entry.id
         if ($entry.status -notin @('verified','started','failed')) {continue}
         $current=ReadValue $d
         if (Same $current $entry.before) {Write-Host "$($entry.id): already restored";continue}
-        if (-not (Same $current $entry.target)) {Write-Warning "$($entry.id): conflict; skipped";continue}
+        if (-not (Same $current $entry.target)) {Write-Warning "$($entry.id): conflict; skipped";$conflicts++;continue}
         WriteValue $d $entry.before
         if (-not (Same (ReadValue $d) $entry.before)) {throw "Restore verification failed: $($entry.id)"}
         Write-Host "$($entry.id): restored"
     }
     Write-Host 'Sign out and back in to refresh the user session. Empty keys created by optimization may remain.'
+    if ($conflicts) {throw 'Restore incomplete; conflicting preferences were preserved.'}
     return
 }
 $groups=@()
