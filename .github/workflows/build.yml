@@ -1,5 +1,12 @@
 name: Build Installer x64
-on: [push, workflow_dispatch]
+on:
+  push:
+  workflow_dispatch:
+    inputs:
+      publish_unsigned_alpha:
+        description: Publish a clearly marked unsigned Alpha prerelease
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -89,3 +96,26 @@ jobs:
           name: OsamkaOS-single-exe-UNSIGNED
           path: single/OsamkaOS.exe
           if-no-files-found: error
+
+  publish-alpha:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_unsigned_alpha && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: OsamkaOS-single-exe-UNSIGNED
+          path: release
+      - name: Publish explicitly unsigned prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cd release
+          test -f OsamkaOS.exe
+          sha256sum OsamkaOS.exe > OsamkaOS.exe.sha256
+          tag="v0.1.0-alpha.${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" OsamkaOS.exe OsamkaOS.exe.sha256 --target "$GITHUB_SHA" --prerelease --title "OsamkaOS $tag (unsigned Alpha)" --notes "Experimental, unsigned single-file Windows x64 setup toolkit. Requires a separately supplied licensed original Microsoft ISO. Compilation is verified; boot, installation and rollback have not been fully tested. Code signing policy and privacy: https://github.com/oosameq/OsamkaOS#code-signing-policy"
