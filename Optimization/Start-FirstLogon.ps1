@@ -9,7 +9,20 @@ $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 if ($sid -in @('S-1-5-18','S-1-5-19','S-1-5-20')) {throw 'Run as the intended desktop user.'}
 Write-Host 'OSAMKAOS / FIRST LOGON'
 Write-Host 'Experimental post-install configuration. No resident service. Every change is optional.'
-Write-Host 'Create the initial account through normal Windows OOBE. No account or password changes here.'
+$preferred=''
+$offerOptimization=$true
+$config=Join-Path $PSScriptRoot 'SETUP-CONFIG.json'
+if (Test-Path -LiteralPath $config -PathType Leaf) {
+    $f=Get-Item -LiteralPath $config
+    if (($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $f.Length -gt 16KB) {throw 'Invalid setup config.'}
+    $settings=Get-Content -LiteralPath $config -Raw | ConvertFrom-Json
+    if ($settings.schema -ne 1 -or $settings.optimize -isnot [bool]) {throw 'Invalid setup config schema.'}
+    $preferred=[string]$settings.preferredAccount
+    if ($preferred -and ($preferred.Length -gt 20 -or $preferred -ne $preferred.Trim() -or $preferred -match '["/\\\[\]:;|=,+*?<>@\x00-\x1f]' -or $preferred -match '^[. ]+$' -or $preferred.EndsWith('.'))) {throw 'Invalid preferred account.'}
+    $offerOptimization=$settings.optimize
+}
+Write-Host 'Initial sign-in uses normal Windows OOBE. The chosen local account is checked before optimizing.'
+if ($preferred) {Write-Host "Preferred local account: $preferred"}
 if ((Read-Host 'Type CONFIGURE to continue, or Enter to exit') -cne 'CONFIGURE') {return}
 $dir=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) ('OsamkaOS-firstlogon-'+[Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $dir | Out-Null
@@ -36,6 +49,37 @@ function Step([string]$Name,[scriptblock]$Action) {
 }
 SaveReport
 Write-Host "Session report: $path"
+if ($preferred) {
+    Import-Module Microsoft.PowerShell.LocalAccounts -ErrorAction Stop
+    $account=@(Get-LocalUser | Where-Object Name -eq $preferred)
+    if (-not $account.Count) {
+        if ((Read-Host "Create local account $preferred now? Type YES") -ceq 'YES') {
+            Step 'local-account' {
+                $encoded=[BitConverter]::ToString([Text.Encoding]::Unicode.GetBytes($preferred)).Replace('-','')
+                $ps=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+                $script=Join-Path $PSScriptRoot 'New-OsamkaLocalUser.ps1'
+                $args=@('-NoLogo','-NoProfile','-File',('"{0}"' -f $script),'-NameHex',$encoded,'-Apply')
+                $p=Start-Process -FilePath $ps -ArgumentList $args -Verb RunAs -Wait -PassThru
+                if ($p.ExitCode -ne 0) {throw "Account module exit code $($p.ExitCode)."}
+                $verified=@(Get-LocalUser | Where-Object {$_.Name -eq $preferred -and $_.Enabled})
+                if ($verified.Count -ne 1) {throw 'Preferred local account was not verified.'}
+                Write-Host "Local account verified: $($verified[0].Name)"
+            }
+        }
+        $account=@(Get-LocalUser | Where-Object Name -eq $preferred)
+    }
+    if ($account.Count -ne 1 -or -not $account[0].Enabled -or $account[0].SID.Value -ne $sid) {
+        Write-Host 'Sign in to the intended enabled local account and reopen the optimizer via OsamkaOS Control (Windows\OsamkaOS). Existing accounts are not renamed or deleted.'
+        Write-Host 'No optimization was applied to the wrong user.'
+        return
+    }
+    $report.steps += [pscustomobject]@{name='local-account-check';status='verified';error=$null}
+    SaveReport
+}
+if (-not $offerOptimization) {
+    Write-Host 'Automatic first-logon optimization was not selected. To configure manually, use Control or the individual modules.'
+    return
+}
 $flags=@()
 if ((Read-Host 'Enable automatic pagefile management? Type YES') -ceq 'YES') {$flags+='-SystemManagedPagefile'}
 if ((Read-Host 'Enable memory compression? Type YES') -ceq 'YES') {$flags+='-MemoryCompression'}
