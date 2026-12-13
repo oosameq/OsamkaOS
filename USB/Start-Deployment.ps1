@@ -9,7 +9,8 @@ param(
     [switch]$WizardOptions,
     [switch]$DebloatApps,
     [switch]$RemoveXboxApps,
-    [switch]$FirstLogon
+    [switch]$FirstLogon,
+    [ValidatePattern('^(?:[0-9A-Fa-f]{4}){1,20}$')][string]$AccountHex
 )
 $ErrorActionPreference='Stop'
 Write-Host 'OsamkaOS - experimental image build'
@@ -26,6 +27,10 @@ if ($WithUpdates) {
     if ((Read-Host 'Type ESU to confirm applicable Windows 10 ESU entitlement') -cne 'ESU') {throw 'Cancelled: entitlement not confirmed.'}
     $params.PackagePlan=$plan
     $params.ConfirmEsuEntitlement=$true
+}
+if ($AccountHex) {
+    $bytes=[byte[]]@(for ($i=0;$i -lt $AccountHex.Length;$i+=2) {[Convert]::ToByte($AccountHex.Substring($i,2),16)})
+    $params.PreferredAccount=[Text.Encoding]::Unicode.GetString($bytes)
 }
 if ($WizardOptions) {
     if ($RemoveXboxApps -and -not $DebloatApps) {throw 'Xbox removal requires Appx cleanup.'}
