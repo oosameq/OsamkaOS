@@ -147,7 +147,21 @@ if ($user.Count) {
         & (Join-Path $PSScriptRoot 'Set-UserProfile.ps1') @user -Apply
     }
 }
+if ((Read-Host 'Compare before/after configuration files exported manually from O&O ShutUp10++? Type YES') -ceq 'YES') {
+    Step 'oo-configuration-comparison' {
+        $before=(Read-Host 'Path to original CFG').Trim().Trim('"')
+        $after=(Read-Host 'Path to modified CFG').Trim().Trim('"')
+        if (-not $before -or -not $after) {throw 'Both exported files are required.'}
+        & (Join-Path $PSScriptRoot 'Compare-OOProfile.ps1') -Before $before -After $after | Set-Content -LiteralPath (Join-Path $dir 'OO-COMPARISON.json') -Encoding UTF8
+        Write-Host 'Comparison saved. This does not apply or verify O&O system settings.'
+    }
+}
 Write-Host 'Application removal uses Windows settings; decryption is asynchronous and must be checked separately. No forced removal.'
 Write-Host 'Review the recovery journals in ProgramData and LocalAppData. Restart or sign out when appropriate.'
 Write-Host 'A returned module is not proof of completed optimization; check its own journal for verified settings.'
 Write-Host "Session report: $path"
+$control=Join-Path $PSScriptRoot 'OsamkaOSControl.exe'
+if ((Test-Path -LiteralPath $control -PathType Leaf) -and (Read-Host 'Open OsamkaOS Control for reports, wallpaper and theme? Type YES') -ceq 'YES') {
+    Start-Process -FilePath $control
+}
+Write-Host 'Configuration session ended. Review individual module results. No automatic reboot.'
