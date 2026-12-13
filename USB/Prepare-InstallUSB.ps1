@@ -78,6 +78,10 @@ try {
         $destination=Join-Path $target.root ('sources\'+[IO.Path]::GetFileName($images[0]))
         if ((Get-FileHash -LiteralPath $images[0] -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash) {throw 'Install image copy mismatch.'}
     }
+    $endPart=Get-Partition -DriveLetter $DriveLetter
+    $endDisk=Get-Disk -Number $endPart.DiskNumber
+    if ($endDisk.UniqueId -ne $target.id -or $endDisk.IsBoot -or $endDisk.IsSystem -or $endPart.PartitionNumber -ne $target.partition) {throw 'USB identity changed after copy.'}
+    Set-Volume -DriveLetter $DriveLetter -NewFileSystemLabel 'ESD-USB' -ErrorAction Stop
     Write-Host 'Original Windows installation files copied to USB. UEFI boot and installation must still be tested. No OsamkaOS optimization or update integration performed.'
     Write-Host 'Restart manually, boot from USB, and select the intended internal target disk in Windows Setup. Never delete partitions on unrelated disks.'
 } finally {
