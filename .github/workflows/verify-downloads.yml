@@ -1,0 +1,23 @@
+name: Verify Microsoft update downloads
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/verify-downloads.yml'
+permissions:
+  contents: read
+jobs:
+  transfer:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch and verify transfer metadata
+        shell: powershell
+        run: |
+          & ./Updates/Download-LCU.ps1 -Destination (Join-Path $env:RUNNER_TEMP 'OsamkaUpdates')
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Microsoft-update-transfer-report
+          path: ${{ runner.temp }}/OsamkaUpdates/DOWNLOAD-REPORT.json
+          if-no-files-found: error
