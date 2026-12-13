@@ -1,0 +1,28 @@
+name: Build Installer x64
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build -A x64
+      - run: cmake --build build --config Release
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory dist | Out-Null
+          Copy-Item build/Release/OsamkaOS.exe dist
+          Copy-Item Updates/windows10-22h2-x64.json dist
+          $exe=Get-Item dist/OsamkaOS.exe
+          if ($exe.Length -gt 1MB) {throw 'Installer exceeds 1 MiB'}
+          Write-Host "Installer bytes: $($exe.Length)"
+          (Get-FileHash $exe.FullName -Algorithm SHA256).Hash | Set-Content dist/SHA256.txt
+          (Get-FileHash $exe.FullName -Algorithm SHA1).Hash | Set-Content dist/SHA1.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OsamkaOS-v0.1.0-alpha-x64
+          path: dist/
+          if-no-files-found: error
