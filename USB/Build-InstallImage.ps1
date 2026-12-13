@@ -1,0 +1,126 @@
+#Requires -Version 5.1
+#Requires -RunAsAdministrator
+[CmdletBinding(SupportsShouldProcess=$true,ConfirmImpact='High')]
+param(
+    [Parameter(Mandatory=$true)][string]$SourceIso,
+    [Parameter(Mandatory=$true)][ValidateSet('Home','Pro')][string]$Edition,
+    [Parameter(Mandatory=$true)][string]$OutputDirectory,
+    [string]$PackagePlan,
+    [switch]$ConfirmEsuEntitlement,
+    [switch]$Apply
+)
+$ErrorActionPreference='Stop'
+Import-Module Dism -ErrorAction Stop
+$expected='96aad9e4b20b6e3f5fea40b981263e854f6c879472369d5ce8324aae1f6b7556'
+$iso=Get-Item -LiteralPath $SourceIso
+if ($iso.PSIsContainer -or ($iso.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $iso.Extension -ne '.iso' -or $iso.Length -ne 6032025600L) {throw 'Expected original Polish x64 v1 ISO.'}
+$parent=Get-Item -LiteralPath $OutputDirectory
+if (-not $parent.PSIsContainer -or $parent.PSProvider.Name -ne 'FileSystem' -or $parent.FullName -notmatch '^[A-Za-z]:\\') {throw 'Choose an existing local NTFS output directory.'}
+for ($p=$parent; $null -ne $p; $p=$p.Parent) {
+    if ($p.Attributes -band [IO.FileAttributes]::ReparsePoint) {throw 'Output path must not traverse a junction or symbolic link.'}
+}
+$letter=$parent.FullName.Substring(0,1)
+$vol=Get-Volume -DriveLetter $letter
+$part=Get-Partition -DriveLetter $letter
+$disk=Get-Disk -Number $part.DiskNumber
+if ($vol.FileSystem -ne 'NTFS' -or $disk.BusType -eq 'USB' -or $disk.IsOffline -or $disk.IsReadOnly -or $vol.SizeRemaining -lt 30GB) {throw 'Use a writable local NTFS work volume with at least 30 GiB free; no USB output.'}
+if ($PackagePlan) {
+    if (-not $ConfirmEsuEntitlement) {throw 'Confirm applicable Windows 10 ESU entitlement before offline update integration.'}
+    $plan=Get-Item -LiteralPath $PackagePlan
+    if ($plan.PSIsContainer -or ($plan.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $plan.Extension -ne '.json') {throw 'Expected trusted local JSON servicing plan.'}
+    $PackagePlan=$plan.FullName
+}
+Write-Host 'Checking original ISO SHA-256...'
+$sourceSha=(Get-FileHash -LiteralPath $iso.FullName -Algorithm SHA256).Hash
+if ($sourceSha -ne $expected) {throw 'ISO SHA-256 mismatch.'}
+$sourceSha1=(Get-FileHash -LiteralPath $iso.FullName -Algorithm SHA1).Hash
+$id=[Guid]::NewGuid().ToString('N')
+$work=Join-Path $parent.FullName ('OsamkaOS-build-'+$id)
+[pscustomobject]@{source=$iso.FullName;edition=$Edition;output=$work;integrateUpdates=[bool]$PackagePlan;sha256=$sourceSha} | Format-List | Out-Host
+if (-not $Apply) {Write-Host 'Preview only. No directories created, no images mounted. Repeat with Apply to build an independent WIM.';return}
+if (-not $PSCmdlet.ShouldProcess($work,'Create independent Windows image; service only the new WIM')) {return}
+New-Item -ItemType Directory -Path $work | Out-Null
+$mount=Join-Path $work 'Mount'
+$scratch=Join-Path $work 'Scratch'
+$wim=Join-Path $work 'candidate.wim'
+$log=Join-Path $work 'dism.log'
+New-Item -ItemType Directory -Path $mount,$scratch | Out-Null
+$attached=$false
+$mounted=$false
+$success=$false
+try {
+    if ((Get-DiskImage -ImagePath $iso.FullName).Attached) {throw 'Dismount the ISO first.'}
+    Mount-DiskImage -ImagePath $iso.FullName -Access ReadOnly | Out-Null
+    $attached=$true
+    $vols=@(Get-DiskImage -ImagePath $iso.FullName | Get-Volume | Where-Object DriveLetter)
+    if ($vols.Count -ne 1) {throw 'Expected one ISO volume.'}
+    $root=$vols[0].DriveLetter+':\'
+    $images=@('install.wim','install.esd' | ForEach-Object {Join-Path $root "sources\$_"} | Where-Object {Test-Path -LiteralPath $_ -PathType Leaf})
+    if ($images.Count -ne 1) {throw 'Expected one install.wim or install.esd.'}
+    $editionId=if ($Edition -eq 'Home') {'Core'} else {'Professional'}
+    $matches=@(Get-WindowsImage -ImagePath $images[0] | ForEach-Object {
+        Get-WindowsImage -ImagePath $images[0] -Index $_.ImageIndex
+    } | Where-Object {$_.EditionId -eq $editionId -and [string]$_.Architecture -in @('9','x64','amd64')})
+    if ($matches.Count -ne 1) {throw 'Expected exactly one requested x64 edition.'}
+    $sourceIndex=[int]$matches[0].ImageIndex
+    Export-WindowsImage -SourceImagePath $images[0] -SourceIndex $sourceIndex -DestinationImagePath $wim -CompressionType Max -CheckIntegrity -LogPath $log -ScratchDirectory $scratch | Out-Null
+    Dismount-DiskImage -ImagePath $iso.FullName | Out-Null
+    $attached=$false
+    $exported=@(Get-WindowsImage -ImagePath $wim)
+    if ($exported.Count -ne 1 -or $exported[0].ImageIndex -ne 1) {throw 'Unexpected exported image indexes.'}
+    Mount-WindowsImage -Path $mount -ImagePath $wim -Index 1 -CheckIntegrity -LogPath $log -ScratchDirectory $scratch | Out-Null
+    $mounted=$true
+    $hive='OsamkaBuild_'+$id
+    & "$env:SystemRoot\System32\reg.exe" load "HKLM\$hive" (Join-Path $mount 'Windows\System32\config\SOFTWARE') | Out-Null
+    if ($LASTEXITCODE -ne 0) {throw 'Cannot load offline SOFTWARE hive.'}
+    try {
+        $key=[Microsoft.Win32.Registry]::LocalMachine.OpenSubKey("$hive\Microsoft\Windows NT\CurrentVersion")
+        if (-not $key) {throw 'Missing offline Windows version key.'}
+        try {
+            $build=[string]$key.GetValue('CurrentBuildNumber')
+            $version=[string]$key.GetValue('DisplayVersion')
+            $actualEdition=[string]$key.GetValue('EditionID')
+            if ($build -ne '19045' -or $version -ne '22H2' -or $actualEdition -ne $editionId) {throw "Unexpected offline OS: $build $version $actualEdition"}
+        } finally {$key.Dispose()}
+    } finally {
+        & "$env:SystemRoot\System32\reg.exe" unload "HKLM\$hive" | Out-Null
+        if ($LASTEXITCODE -ne 0) {throw 'Cannot unload offline registry.'}
+    }
+    if ($PackagePlan) {
+        & (Join-Path (Split-Path $PSScriptRoot -Parent) 'Updates\Apply-OfflineUpdates.ps1') -MountPath $mount -PackagePlan $PackagePlan -Apply -Confirm:$false | Out-Host
+    }
+    $packages=@(Get-WindowsPackage -Path $mount | Select-Object PackageName,PackageState,ReleaseType)
+    $packages | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $work 'packages.json') -Encoding UTF8
+    Dismount-WindowsImage -Path $mount -Save -CheckIntegrity -LogPath $log -ScratchDirectory $scratch | Out-Null
+    $mounted=$false
+    if ((Get-FileHash -LiteralPath $iso.FullName -Algorithm SHA256).Hash -ne $sourceSha) {throw 'Original ISO changed during build.'}
+    $final=Join-Path $work 'install.wim'
+    Move-Item -LiteralPath $wim -Destination $final
+    $report=[pscustomobject]@{
+        schema=1
+        sourceSha256=$sourceSha
+        sourceSha1Legacy=$sourceSha1
+        sourceIndex=$sourceIndex
+        outputIndex=1
+        edition=$Edition
+        offlineBuild=$build
+        displayVersion=$version
+        updatesSubmitted=[bool]$PackagePlan
+        finalBuildVerified=$false
+        bootVerified=$false
+        image='install.wim'
+        imageBytes=(Get-Item -LiteralPath $final).Length
+        imageSha256=(Get-FileHash -LiteralPath $final -Algorithm SHA256).Hash
+    }
+    $report | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $work 'BUILD-REPORT.json') -Encoding UTF8
+    $success=$true
+    $report | Format-List | Out-Host
+    Write-Host "Candidate WIM created: $final. Not bootable media; no live Windows or disk partitions modified."
+} finally {
+    if ($mounted) {
+        try {Dismount-WindowsImage -Path $mount -Discard -LogPath $log -ScratchDirectory $scratch | Out-Null}
+        catch {Write-Warning "Could not discard own mount: $mount. Review DISM log; do not delete the mounted folder."}
+    }
+    if ($attached) {Dismount-DiskImage -ImagePath $iso.FullName -ErrorAction Continue | Out-Null}
+    if (-not $success) {Write-Warning "Build incomplete. Do not deploy files in $work. Logs retained for diagnosis."}
+}
