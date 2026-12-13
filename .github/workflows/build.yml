@@ -15,7 +15,7 @@ jobs:
         run: |
           $m=Get-Content Updates/windows10-22h2-x64.json -Raw | ConvertFrom-Json
           if ($m.schema -ne 1 -or $m.architecture -ne 'x64' -or $m.displayVersion -ne '22H2' -or $m.targetBuild -notmatch '^19045\.[0-9]+$') {throw 'Invalid update baseline'}
-          Get-ChildItem Updates,USB,Optimization,Benchmarks -Filter *.ps1 -Recurse | ForEach-Object {
+          Get-ChildItem Updates,USB,Optimization,Benchmarks,Signing -Filter *.ps1 -Recurse | ForEach-Object {
             $tokens=$null; $errors=$null
             [System.Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$tokens,[ref]$errors) | Out-Null
             if ($errors.Count) {throw ($errors | Out-String)}
