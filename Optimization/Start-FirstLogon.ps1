@@ -160,6 +160,7 @@ Write-Host 'Application removal uses Windows settings; decryption is asynchronou
 Write-Host 'Review the recovery journals in ProgramData and LocalAppData. Restart or sign out when appropriate.'
 Write-Host 'A returned module is not proof of completed optimization; check its own journal for verified settings.'
 Write-Host "Session report: $path"
+Step 'installed-system-verification' {& (Join-Path $PSScriptRoot 'Verify-InstalledSystem.ps1') -ExpectedAccount $preferred}
 $control=Join-Path $PSScriptRoot 'OsamkaOSControl.exe'
 if ((Test-Path -LiteralPath $control -PathType Leaf) -and (Read-Host 'Open OsamkaOS Control for reports, wallpaper and theme? Type YES') -ceq 'YES') {
     Start-Process -FilePath $control
