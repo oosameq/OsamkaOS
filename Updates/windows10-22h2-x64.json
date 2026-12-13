@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "checked": "2026-12-13",
+  "architecture": "x64",
+  "displayVersion": "22H2",
+  "targetBuild": "19045.7943",
+  "securityQuality": {
+    "kb": "KB5143583",
+    "date": "2026-12-10",
+    "catalog": "https://catalog.update.microsoft.com/ScopedViewInline.aspx?updateid=a368a53d-af28-419a-ad82-bb5fa8017069",
+    "support": "https://support.microsoft.com/en-us/servicing/os/windows-10/2026/12/kb5143583-windows-10-21h2-22h2-security-update",
+    "bytes": 1033700528,
+    "supersedes": "KB5134642",
+    "includesSSU": "KB5134641"
+  },
+  "prerequisites": {
+    "minimumJuly2025LCU": "KB5062554",
+    "offlineOlderThanJuly2023LCU": "KB5031539",
+    "minimumSSU": "19044.6088",
+    "esu": "Applicable entitlement required; no bypass"
+  },
+  "dotnet": [
+    {
+      "framework": "3.5/4.8",
+      "kb": "KB5137288"
+    },
+    {
+      "framework": "3.5/4.8.1",
+      "kb": "KB5137285"
+    }
+  ],
+  "dotnetCatalog": "https://www.catalog.update.microsoft.com/Search.aspx?q=KB5139773+22H2",
+  "state": "metadata-only; no package bytes verified; applicability and offline servicing not yet validated"
+}
