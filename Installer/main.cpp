@@ -9,6 +9,14 @@
 #include <algorithm>
 #include <objidl.h>
 #include <gdiplus.h>
+#include <d2d1.h>
+#include <dwrite.h>
+#include <wincodec.h>
+#include <wrl/client.h>
+#pragma comment(lib, "d2d1.lib")
+#pragma comment(lib, "dwrite.lib")
+#pragma comment(lib, "windowscodecs.lib")
+#pragma comment(lib, "ole32.lib")
 #include <memory>
 #pragma comment(lib, "gdiplus.lib")
 namespace {
@@ -19,6 +27,16 @@ HFONT font,headline,smallFont;
 HBRUSH brush;
 std::unique_ptr<Gdiplus::Image> background;
 ULONG_PTR gdipToken=0;
+using Microsoft::WRL::ComPtr;
+ComPtr<ID2D1Factory> d2dFactory;
+ComPtr<IDWriteFactory> writeFactory;
+ComPtr<ID2D1DCRenderTarget> renderTarget;
+ComPtr<ID2D1SolidColorBrush> renderBrush;
+ComPtr<IDWriteTextFormat> textNormal,textHeadline,textSmall;
+ComPtr<IWICFormatConverter> imageSource;
+ComPtr<ID2D1Bitmap> renderBitmap;
+bool comReady=false;
+
 constexpr UINT_PTR transitionTimer=17;
 ULONGLONG transitionStart=0;
 
@@ -28,6 +46,24 @@ std::wstring username,isoPath;
 bool usb=false;
 const wchar_t* titles[]={L"Witaj w OsamkaOS",L"Wybierz system",L"Konto lokalne",L"Optymalizacja",L"Weryfikacja",L"Control i personalizacja",L"Zakończenie"};
 const wchar_t* descriptions[]={L"Windows 10 22H2 | x64 | Gaming Edition\nWydajność. Minimalizm. Kontrola.",L"Źródło: oryginalny obraz ISO Windows 10 22H2 x64.\nAktualizacje: KB5143583 (19045.7943), .NET KB5137288 / KB5137285.\nPakiety pobierane oddzielnie. Wymagane uprawnienia ESU.",L"Podaj nazwę lokalnego konta.\nTo jest plan konfiguracji; konto nie zostanie utworzone.",L"Plan: usuwanie zbędnych aplikacji, RAM, zasilanie,\nefekty wizualne, prywatność, Chrome.\nSilnik wykonawczy nie jest jeszcze dostępny.",L"Brak wykonanych operacji. To wersja testowa interfejsu.",L"Plan: OsamkaOS Control, historia zmian, tapeta i motyw.",L"Zakończono podgląd konfiguracji.\nNie zmieniono systemu ani plików ISO."};
+void releaseTarget(){renderBitmap.Reset();renderBrush.Reset();renderTarget.Reset();}
+void releaseRenderer(){releaseTarget();imageSource.Reset();textSmall.Reset();textHeadline.Reset();textNormal.Reset();writeFactory.Reset();d2dFactory.Reset();}
+void initializeRenderer(){
+ if(!comReady)return;
+ if(FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,d2dFactory.GetAddressOf())))return;
+ if(FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,__uuidof(IDWriteFactory),reinterpret_cast<IUnknown**>(writeFactory.GetAddressOf()))))return;
+ auto format=[](float size,DWRITE_FONT_WEIGHT weight,ComPtr<IDWriteTextFormat>& out){return writeFactory->CreateTextFormat(L"Segoe UI",nullptr,weight,DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,size,L"pl-PL",out.GetAddressOf());};
+ if(FAILED(format(20,DWRITE_FONT_WEIGHT_NORMAL,textNormal))||FAILED(format(42,DWRITE_FONT_WEIGHT_BOLD,textHeadline))||FAILED(format(17,DWRITE_FONT_WEIGHT_NORMAL,textSmall))){releaseRenderer();return;}
+}
+bool ensureTarget(){
+ if(!d2dFactory||!textNormal||!textHeadline||!textSmall)return false;
+ if(renderTarget)return true;
+ auto props=D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_IGNORE),96,96);
+ if(FAILED(d2dFactory->CreateDCRenderTarget(&props,renderTarget.GetAddressOf())))return false;
+ if(FAILED(renderTarget->CreateSolidColorBrush(D2D1::ColorF(D2D1::ColorF::White),renderBrush.GetAddressOf()))){releaseTarget();return false;}
+ if(imageSource&&FAILED(renderTarget->CreateBitmapFromWicBitmap(imageSource.Get(),nullptr,renderBitmap.GetAddressOf()))){releaseTarget();return false;}
+ return true;
+}
 void loadBackground(){
  wchar_t exe[32768]{};DWORD len=GetModuleFileNameW(nullptr,exe,32768);
  if(!len||len>=32768||!gdipToken)return;
@@ -35,7 +71,14 @@ void loadBackground(){
  WIN32_FILE_ATTRIBUTE_DATA a{};
  if(!GetFileAttributesExW(file.c_str(),GetFileExInfoStandard,&a)||(a.dwFileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT))||a.nFileSizeHigh||a.nFileSizeLow>2*1024*1024)return;
  auto img=std::make_unique<Gdiplus::Image>(file.c_str(),FALSE);
- if(img->GetLastStatus()==Gdiplus::Ok&&img->GetWidth()>0&&img->GetHeight()>0&&img->GetWidth()<=4096&&img->GetHeight()<=4096)background=std::move(img);
+ if(img->GetLastStatus()!=Gdiplus::Ok||!img->GetWidth()||!img->GetHeight()||img->GetWidth()>4096||img->GetHeight()>4096)return;
+ background=std::move(img);
+ if(!comReady)return;
+ ComPtr<IWICImagingFactory> factory;ComPtr<IWICBitmapDecoder> decoder;ComPtr<IWICBitmapFrameDecode> frame;ComPtr<IWICFormatConverter> converter;
+ if(FAILED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(factory.GetAddressOf()))))return;
+ if(FAILED(factory->CreateDecoderFromFilename(file.c_str(),nullptr,GENERIC_READ,WICDecodeMetadataCacheOnLoad,decoder.GetAddressOf())))return;
+ if(FAILED(decoder->GetFrame(0,frame.GetAddressOf()))||FAILED(factory->CreateFormatConverter(converter.GetAddressOf())))return;
+ if(SUCCEEDED(converter->Initialize(frame.Get(),GUID_WICPixelFormat32bppPBGRA,WICBitmapDitherTypeNone,nullptr,0,WICBitmapPaletteTypeCustom)))imageSource=std::move(converter);
 }
 void paintBackground(HDC dc,const RECT& r){
  FillRect(dc,&r,brush);
@@ -55,7 +98,7 @@ void paintBackground(HDC dc,const RECT& r){
  Gdiplus::SolidBrush line(Gdiplus::Color(255,57,198,255));g.FillRectangle(&line,0,0,w/3-20,4);
  const int track=w-w/3-48;g.FillRectangle(&line,w/3,h-16,track*(page+1)/7,3);
 }
-void startTransition(HWND w){transitionStart=GetTickCount64();SetTimer(w,transitionTimer,16,nullptr);}
+void startTransition(HWND w){BOOL enabled=TRUE;SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&enabled,0);if(!enabled)return;transitionStart=GetTickCount64();if(!SetTimer(w,transitionTimer,16,nullptr))transitionStart=0;}
 void visible(HWND h,bool show){ShowWindow(h,show?SW_SHOW:SW_HIDE);}
 void refresh(HWND w){
  visible(homeButton,page==1);visible(proButton,page==1);visible(updateButton,page==1);visible(infoButton,page==1);
@@ -135,7 +178,7 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
  switch(m){
  case WM_CREATE:{
   brush=CreateSolidBrush(bg);
-  loadBackground();
+  initializeRenderer();loadBackground();
   font=CreateFontW(-20,0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
   headline=CreateFontW(-42,0,0,0,FW_BOLD,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
   smallFont=CreateFontW(-17,0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
@@ -179,16 +222,38 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
   if(r.right<=0||r.bottom<=0){EndPaint(w,&ps);return 0;}
   HDC mem=CreateCompatibleDC(screen);HBITMAP bitmap=mem?CreateCompatibleBitmap(screen,r.right,r.bottom):nullptr;
   HGDIOBJ oldBitmap=bitmap?SelectObject(mem,bitmap):nullptr;HDC dc=bitmap?mem:screen;
-  paintBackground(dc,r);
+  auto drawSceneText=[&](auto&& drawText){
   int x=r.right/3;
-  draw(dc,{32,32,x-12,96},L"OSAMKAOS",headline,accent);
-  draw(dc,{32,100,x-12,140},L"SETUP / 0.1.0 ALPHA",smallFont,fg);
+  drawText({32,32,x-12,96},L"OSAMKAOS",headline,accent);
+  drawText({32,100,x-12,140},L"SETUP / 0.1.0 ALPHA",smallFont,fg);
   const int step=std::max(32,std::min(54,(static_cast<int>(r.bottom)-200)/7));
-  for(int i=0;i<7;++i){auto label=std::wstring(L"0")+std::to_wstring(i+1)+L"  "+titles[i];draw(dc,{32,165+i*step,x-26,165+(i+1)*step},label.c_str(),smallFont,i==page?accent:(i<page?RGB(142,176,194):fg));}
+  for(int i=0;i<7;++i){auto label=std::wstring(L"0")+std::to_wstring(i+1)+L"  "+titles[i];drawText({32,165+i*step,x-26,165+(i+1)*step},label.c_str(),smallFont,i==page?accent:(i<page?RGB(142,176,194):fg));}
   int offset=transitionStart?static_cast<int>(12*(180-std::min<ULONGLONG>(180,GetTickCount64()-transitionStart))/180):0;
-  draw(dc,{x+offset,115,r.right-48,190},titles[page],headline,fg);
-  draw(dc,{x,210,r.right-48,r.bottom/2},descriptions[page],font,fg);
-  if(page==6){auto plan=std::wstring(L"Edycja: ")+(pro?L"Pro":L"Home")+L" | Aktualizacje: "+(updates?L"tak":L"nie")+L" | USB: "+(usb?L"tak":L"nie");draw(dc,{x,r.bottom/2,r.right-48,r.bottom-90},plan.c_str(),font,accent);}
+  drawText({x+offset,115,r.right-48,190},titles[page],headline,fg);
+  drawText({x,210,r.right-48,r.bottom/2},descriptions[page],font,fg);
+  if(page==6){auto plan=std::wstring(L"Edycja: ")+(pro?L"Pro":L"Home")+L" | Aktualizacje: "+(updates?L"tak":L"nie")+L" | USB: "+(usb?L"tak":L"nie");drawText({x,r.bottom/2,r.right-48,r.bottom-90},plan.c_str(),font,accent);}
+
+  };
+  bool drawn=false;
+  if(ensureTarget()&&(!background||renderBitmap)&&SUCCEEDED(renderTarget->BindDC(dc,&r))){
+   renderTarget->BeginDraw();renderTarget->Clear(D2D1::ColorF(9.0f/255,11.0f/255,25.0f/255));
+   const float wpx=static_cast<float>(r.right),hpx=static_cast<float>(r.bottom);
+   if(renderBitmap){auto size=renderBitmap->GetSize();const float k=std::max(wpx/size.width,hpx/size.height);const float iw=size.width*k,ih=size.height*k;renderTarget->DrawBitmap(renderBitmap.Get(),D2D1::RectF((wpx-iw)/2,(hpx-ih)/2,(wpx+iw)/2,(hpx+ih)/2));}
+   auto fill=[](float l,float t,float rr,float b,D2D1_COLOR_F color){if(rr<=l||b<=t)return;renderBrush->SetColor(color);renderTarget->FillRectangle(D2D1::RectF(l,t,rr,b),renderBrush.Get());};
+   fill(0,0,wpx,hpx,D2D1::ColorF(5.0f/255,9.0f/255,22.0f/255,72.0f/255));
+   fill(0,0,wpx/3-20,hpx,D2D1::ColorF(9.0f/255,14.0f/255,30.0f/255,225.0f/255));
+   fill(wpx/3-10,96,wpx-24,hpx-14,D2D1::ColorF(9.0f/255,14.0f/255,30.0f/255,page==0?145.0f/255:225.0f/255));
+   fill(0,0,wpx/3-20,4,D2D1::ColorF(57.0f/255,198.0f/255,1.0f));
+   fill(wpx/3,hpx-16,wpx/3+(wpx-wpx/3-48)*(page+1)/7,hpx-13,D2D1::ColorF(57.0f/255,198.0f/255,1.0f));
+   drawSceneText([&](RECT rc,const wchar_t* value,HFONT fontHandle,COLORREF color){
+    if(rc.right<=rc.left||rc.bottom<=rc.top)return;
+    auto* fmt=fontHandle==headline?textHeadline.Get():fontHandle==smallFont?textSmall.Get():textNormal.Get();
+    renderBrush->SetColor(D2D1::ColorF(GetRValue(color)/255.0f,GetGValue(color)/255.0f,GetBValue(color)/255.0f));
+    renderTarget->DrawText(value,static_cast<UINT32>(wcslen(value)),fmt,D2D1::RectF(static_cast<float>(rc.left),static_cast<float>(rc.top),static_cast<float>(rc.right),static_cast<float>(rc.bottom)),renderBrush.Get(),D2D1_DRAW_TEXT_OPTIONS_CLIP);
+   });
+   drawn=SUCCEEDED(renderTarget->EndDraw());if(!drawn)releaseTarget();
+  }
+  if(!drawn){paintBackground(dc,r);drawSceneText([&](RECT rc,const wchar_t* value,HFONT fontHandle,COLORREF color){draw(dc,rc,value,fontHandle,color);});}
   if(bitmap){BitBlt(screen,0,0,r.right,r.bottom,mem,0,0,SRCCOPY);SelectObject(mem,oldBitmap);DeleteObject(bitmap);}
   if(mem)DeleteDC(mem);EndPaint(w,&ps);return 0;
  }
@@ -211,15 +276,16 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
   }
  }break;
  case WM_CLOSE:if(MessageBoxW(w,L"Zamknąć podgląd konfiguracji?",L"OsamkaOS",MB_YESNO|MB_ICONQUESTION)==IDYES)DestroyWindow(w);return 0;
- case WM_DESTROY:KillTimer(w,transitionTimer);background.reset();DeleteObject(font);DeleteObject(headline);DeleteObject(smallFont);DeleteObject(brush);PostQuitMessage(0);return 0;
+ case WM_DESTROY:KillTimer(w,transitionTimer);releaseRenderer();background.reset();DeleteObject(font);DeleteObject(headline);DeleteObject(smallFont);DeleteObject(brush);PostQuitMessage(0);return 0;
  }
  return DefWindowProcW(w,m,wp,lp);
 }
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int){
  SetProcessDPIAware();
+ const HRESULT comResult=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);comReady=SUCCEEDED(comResult)||comResult==RPC_E_CHANGED_MODE;
  Gdiplus::GdiplusStartupInput input;Gdiplus::GdiplusStartup(&gdipToken,&input,nullptr);
- struct Cleanup{~Cleanup(){background.reset();if(gdipToken)Gdiplus::GdiplusShutdown(gdipToken);}} cleanup;
+ struct Cleanup{HRESULT comResult;~Cleanup(){releaseRenderer();background.reset();if(gdipToken)Gdiplus::GdiplusShutdown(gdipToken);if(SUCCEEDED(comResult))CoUninitialize();}} cleanup{comResult};
  WNDCLASSW cls{};cls.hInstance=instance;cls.lpfnWndProc=proc;cls.hCursor=LoadCursorW(nullptr,IDC_ARROW);cls.lpszClassName=L"OsamkaOSV2";
  if(!RegisterClassW(&cls))return 1;
  HWND w=CreateWindowExW(WS_EX_APPWINDOW,cls.lpszClassName,L"OsamkaOS Setup",WS_POPUP|WS_CLIPCHILDREN,0,0,GetSystemMetrics(SM_CXSCREEN),GetSystemMetrics(SM_CYSCREEN),nullptr,nullptr,instance,nullptr);
