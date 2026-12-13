@@ -15,7 +15,7 @@ jobs:
         run: |
           $m=Get-Content Updates/windows10-22h2-x64.json -Raw | ConvertFrom-Json
           if ($m.schema -ne 1 -or $m.architecture -ne 'x64' -or $m.displayVersion -ne '22H2' -or $m.targetBuild -notmatch '^19045\.[0-9]+$') {throw 'Invalid update baseline'}
-          Get-ChildItem Updates,USB -Filter *.ps1 -Recurse | ForEach-Object {
+          Get-ChildItem Updates,USB,Optimization -Filter *.ps1 -Recurse | ForEach-Object {
             $tokens=$null; $errors=$null
             [System.Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$tokens,[ref]$errors) | Out-Null
             if ($errors.Count) {throw ($errors | Out-String)}
@@ -32,6 +32,7 @@ jobs:
           New-Item -ItemType Directory dist/Updates | Out-Null
           Copy-Item Updates/*.json,Updates/*.ps1 dist/Updates
           Copy-Item USB dist/USB -Recurse
+          Copy-Item Optimization dist/Optimization -Recurse
           Copy-Item Docs/INSTALLER.md dist/README.md
           New-Item -ItemType Directory dist/Assets | Out-Null
           Copy-Item Assets/README.txt dist/Assets/README.txt
