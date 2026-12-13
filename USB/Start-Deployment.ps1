@@ -23,6 +23,10 @@ if ($WithUpdates) {
     $params.PackagePlan=$plan
     $params.ConfirmEsuEntitlement=$true
 }
+if ((Read-Host 'Type DEBLOAT to remove the listed optional provisioned apps, or Enter to keep them') -ceq 'DEBLOAT') {
+    $params.DebloatApps=$true
+    if ((Read-Host 'Type XBOX to also remove Xbox UI apps (may affect Game Pass and gaming overlays)') -ceq 'XBOX') {$params.RemoveXboxApps=$true}
+}
 if ((Read-Host 'Type BUILD to create a new candidate WIM') -cne 'BUILD') {throw 'Cancelled.'}
 $reports=@(& (Join-Path $PSScriptRoot 'Build-InstallImage.ps1') @params -Confirm:$false)
 if ($reports.Count -ne 1 -or $reports[0] -isnot [string] -or -not (Test-Path -LiteralPath $reports[0] -PathType Leaf)) {throw 'Build did not return a successful report. USB preparation not started.'}
