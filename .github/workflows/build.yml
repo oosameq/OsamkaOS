@@ -15,9 +15,12 @@ jobs:
         run: |
           $m=Get-Content Updates/windows10-22h2-x64.json -Raw | ConvertFrom-Json
           if ($m.schema -ne 1 -or $m.architecture -ne 'x64' -or $m.displayVersion -ne '22H2' -or $m.targetBuild -notmatch '^19045\.[0-9]+$') {throw 'Invalid update baseline'}
-          $tokens=$null; $errors=$null
-          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path Updates/Apply-OfflineUpdates.ps1).Path,[ref]$tokens,[ref]$errors) | Out-Null
-          if ($errors.Count) {throw ($errors | Out-String)}
+          Get-ChildItem Updates,USB -Filter *.ps1 -Recurse | ForEach-Object {
+            $tokens=$null; $errors=$null
+            [System.Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$tokens,[ref]$errors) | Out-Null
+            if ($errors.Count) {throw ($errors | Out-String)}
+            Write-Host "Syntax OK: $($_.Name)"
+          }
           Write-Host "Validated manifest and servicing syntax: $($m.targetBuild); no image modified"
       - name: Package
         shell: pwsh
@@ -26,6 +29,8 @@ jobs:
           Copy-Item build/Release/OsamkaOS.exe dist
           New-Item -ItemType Directory dist/Updates | Out-Null
           Copy-Item Updates/*.json,Updates/*.ps1 dist/Updates
+          Copy-Item USB dist/USB -Recurse
+          Copy-Item Docs/INSTALLER.md dist/README.md
           $exe=Get-Item dist/OsamkaOS.exe
           if ($exe.Length -gt 1MB) {throw 'Installer exceeds 1 MiB'}
           Write-Host "Installer bytes: $($exe.Length)"
