@@ -97,11 +97,11 @@ try {
     if ($current.id -ne $target.id -or $current.number -ne $target.number -or $current.partition -ne $target.partition) {throw 'USB identity changed. Aborting.'}
     $args=@($source,$target.root,'/E','/COPY:DAT','/DCOPY:DAT','/R:1','/W:1','/XJ')
     if ($candidate) {$args+=@('/XF','install.wim','install.esd')} elseif ($split) {$args+=@('/XF','install.wim')}
-    & "$env:SystemRoot\System32\robocopy.exe" @args
+    & "$env:SystemRoot\System32\robocopy.exe" @args | Out-Host
     if ($LASTEXITCODE -ge 8) {throw "Copy failed ($LASTEXITCODE). USB may contain incomplete files."}
     Assert-SameUsb $target $DriveLetter
     if ($split) {
-        & "$env:SystemRoot\System32\dism.exe" '/Split-Image' "/ImageFile:$imagePath" "/SWMFile:$($target.root)sources\install.swm" '/FileSize:3800' '/CheckIntegrity'
+        & "$env:SystemRoot\System32\dism.exe" '/Split-Image' "/ImageFile:$imagePath" "/SWMFile:$($target.root)sources\install.swm" '/FileSize:3800' '/CheckIntegrity' | Out-Host
         if ($LASTEXITCODE -ne 0) {throw 'WIM split failed.'}
     }
     if ($candidate -and -not $split) {
@@ -148,7 +148,7 @@ try {
         }
         Assert-SameUsb $target $DriveLetter
         $receipt | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $target.root 'OSAMKA-USB-REPORT.json') -Encoding UTF8
-        Write-Host 'Experimental candidate copied to ESD-USB. Split hashes are a receipt, not proof of bootability. No first-logon optimization configured.'
+        Write-Host 'Experimental candidate copied to ESD-USB. Split hashes are a receipt, not proof of bootability. Check the build report for first-logon configuration.'
     } else {
         Write-Host 'Original Windows installation files copied to USB. UEFI boot and installation must still be tested. No OsamkaOS optimization or update integration performed.'
     }
