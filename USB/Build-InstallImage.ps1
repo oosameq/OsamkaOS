@@ -8,9 +8,12 @@ param(
     [string]$PackagePlan,
     [switch]$ConfirmEsuEntitlement,
     [switch]$Apply,
-    [switch]$PassThru
+    [switch]$PassThru,
+    [switch]$DebloatApps,
+    [switch]$RemoveXboxApps
 )
 $ErrorActionPreference='Stop'
+if ($RemoveXboxApps -and -not $DebloatApps) {throw 'Xbox removal requires explicit Appx debloat selection.'}
 Import-Module Dism -ErrorAction Stop
 $expected='96aad9e4b20b6e3f5fea40b981263e854f6c879472369d5ce8324aae1f6b7556'
 $iso=Get-Item -LiteralPath $SourceIso
@@ -37,7 +40,7 @@ if ($sourceSha -ne $expected) {throw 'ISO SHA-256 mismatch.'}
 $sourceSha1=(Get-FileHash -LiteralPath $iso.FullName -Algorithm SHA1).Hash
 $id=[Guid]::NewGuid().ToString('N')
 $work=Join-Path $parent.FullName ('OsamkaOS-build-'+$id)
-[pscustomobject]@{source=$iso.FullName;edition=$Edition;output=$work;integrateUpdates=[bool]$PackagePlan;sha256=$sourceSha} | Format-List | Out-Host
+[pscustomobject]@{source=$iso.FullName;edition=$Edition;output=$work;integrateUpdates=[bool]$PackagePlan;debloatApps=[bool]$DebloatApps;removeXboxApps=[bool]$RemoveXboxApps;sha256=$sourceSha} | Format-List | Out-Host
 if (-not $Apply) {Write-Host 'Preview only. No directories created, no images mounted. Repeat with Apply to build an independent WIM.';return}
 if (-not $PSCmdlet.ShouldProcess($work,'Create independent Windows image; service only the new WIM')) {return}
 New-Item -ItemType Directory -Path $work | Out-Null
@@ -90,6 +93,11 @@ try {
     if ($PackagePlan) {
         & (Join-Path (Split-Path $PSScriptRoot -Parent) 'Updates\Apply-OfflineUpdates.ps1') -MountPath $mount -PackagePlan $PackagePlan -Apply -Confirm:$false | Out-Host
     }
+    $appReport=$null
+    if ($DebloatApps) {
+        $appReport=& (Join-Path (Split-Path $PSScriptRoot -Parent) 'Optimization\Remove-OfflineApps.ps1') -MountPath $mount -RemoveXboxApps:$RemoveXboxApps -Apply -Confirm:$false
+        $appReport | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $work 'APPX-REPORT.json') -Encoding UTF8
+    }
     $packages=@(Get-WindowsPackage -Path $mount | Select-Object PackageName,PackageState,ReleaseType)
     $packages | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $work 'packages.json') -Encoding UTF8
     Dismount-WindowsImage -Path $mount -Save -CheckIntegrity -LogPath $log -ScratchDirectory $scratch | Out-Null
@@ -107,6 +115,8 @@ try {
         offlineBuild=$build
         displayVersion=$version
         updatesSubmitted=[bool]$PackagePlan
+        debloatApplied=[bool]$DebloatApps
+        appxRemoved=if ($appReport) {@($appReport.results | Where-Object status -eq 'removed').Count} else {0}
         finalBuildVerified=$false
         bootVerified=$false
         image='install.wim'
