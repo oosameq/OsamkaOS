@@ -13,7 +13,7 @@ function ReadProfile([string]$Path) {
     $map=@{}
     foreach ($line in (Get-Content -LiteralPath $file.FullName)) {
         if ([string]::IsNullOrWhiteSpace($line) -or $line.TrimStart().StartsWith('#')) {continue}
-        if ($line -notmatch '^\s*([A-Za-z0-9_-]+)[\t;]([+-])(?:[\t;].*)?\s*$') {throw 'Unrecognized CFG entry; use the supported vendor export format.'}
+        if ($line -notmatch '^\s*([A-Za-z0-9_-]+)\t([+-])(?:\t.*)?\s*$') {throw 'Unrecognized CFG entry; use the supported vendor export format.'}
         $id=$Matches[1];$state=$Matches[2]
         if ($map.ContainsKey($id)) {throw "Duplicate setting ID: $id"}
         $map[$id]=$state
