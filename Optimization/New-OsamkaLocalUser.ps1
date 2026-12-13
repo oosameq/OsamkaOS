@@ -25,7 +25,7 @@ try {
     $user=New-LocalUser -Name $Name -Password $password -Disabled -Description 'Local account created with OsamkaOS' -ErrorAction Stop
     try {
         $users=Get-LocalGroup -SID 'S-1-5-32-545'
-        Add-LocalGroupMember -Group $users -Member $user -ErrorAction Stop
+        if (-not (@(Get-LocalGroupMember -Group $users | Where-Object {$_.SID -eq $user.SID}).Count)) {Add-LocalGroupMember -Group $users -Member $user -ErrorAction Stop}
         if ($Administrator) {Add-LocalGroupMember -Group $group -Member $user -ErrorAction Stop}
         if (-not (@(Get-LocalGroupMember -Group $group | Where-Object {$_.SID -eq $user.SID}).Count)) {throw 'Group membership not verified.'}
         Enable-LocalUser -SID $user.SID
