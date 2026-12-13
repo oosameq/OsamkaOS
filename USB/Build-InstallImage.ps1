@@ -80,7 +80,7 @@ try {
         $payload=Join-Path $mount 'Windows\OsamkaOS'
         if (Test-Path -LiteralPath $payload) {throw 'Unexpected existing first-logon payload.'}
         $sourceDir=Join-Path (Split-Path $PSScriptRoot -Parent) 'Optimization'
-        $names=@('Start-FirstLogon.ps1','Set-PerformanceProfile.ps1','Set-UserProfile.ps1','WinUtil-LICENSE.txt','Remove-SupportedApplication.ps1','Manage-BitLocker.ps1','Install-Chrome.ps1','New-OsamkaLocalUser.ps1','Compare-OOProfile.ps1','FIRST-LOGON-README.txt')
+        $names=@('Start-FirstLogon.ps1','Set-PerformanceProfile.ps1','Set-UserProfile.ps1','WinUtil-LICENSE.txt','Remove-SupportedApplication.ps1','Manage-BitLocker.ps1','Install-Chrome.ps1','New-OsamkaLocalUser.ps1','Compare-OOProfile.ps1','Install-OsamkaUpdate.ps1','FIRST-LOGON-README.txt')
         # Users can read the installed scripts but only administrators/SYSTEM can modify them.
         $acl=New-Object System.Security.AccessControl.DirectorySecurity
         $acl.SetAccessRuleProtection($true,$false)
