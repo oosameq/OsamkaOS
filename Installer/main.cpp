@@ -24,6 +24,7 @@ void refresh(HWND w){
  visible(homeButton,page==1);visible(proButton,page==1);visible(updateButton,page==1);visible(infoButton,page==1);
  for(HWND h:{isoBox,browseButton,usbButton,downloadButton,usbHelpButton,netButton})visible(h,page==1);
  EnableWindow(downloadButton,SendMessageW(updateButton,BM_GETCHECK,0,0)==BST_CHECKED);
+ EnableWindow(usbHelpButton,SendMessageW(usbButton,BM_GETCHECK,0,0)==BST_CHECKED);
  visible(userBox,page==2);EnableWindow(backButton,page>0);
  SetWindowTextW(nextButton,page==6?L"Zamknij":L"Dalej >");
  InvalidateRect(w,nullptr,TRUE);
@@ -34,7 +35,7 @@ void layout(HWND w){
  MoveWindow(closeButton,r.right-100,18,80,40,TRUE);
  MoveWindow(backButton,x,r.bottom-76,140,48,TRUE);
  MoveWindow(nextButton,r.right-210,r.bottom-76,162,48,TRUE);
- int row=std::max(28,std::min(40,(r.bottom-y-88)/5));
+ int row=std::max(28,std::min(40,(static_cast<int>(r.bottom)-y-88)/5));
  MoveWindow(isoBox,x,y,width-155,row,TRUE);
  MoveWindow(browseButton,x+width-145,y,145,row,TRUE);
  MoveWindow(homeButton,x,y+row+4,width/2-8,row,TRUE);
@@ -72,8 +73,19 @@ void openUpdateDownloader(HWND w){
  if(GetFileAttributesW(script.c_str())==INVALID_FILE_ATTRIBUTES){MessageBoxW(w,L"Brak modułu pobierania. Rozpakuj całą paczkę OsamkaOS.",L"OsamkaOS",MB_OK|MB_ICONWARNING);return;}
  wchar_t sys[MAX_PATH]{};UINT n=GetSystemDirectoryW(sys,MAX_PATH);if(!n||n>=MAX_PATH)return;
  auto ps=std::filesystem::path(sys)/L"WindowsPowerShell"/L"v1.0"/L"powershell.exe";
- auto args=L"-NoLogo -NoProfile -File \""+script.wstring()+L"\"";
+ auto args=L"-NoLogo -NoProfile -NoExit -File \""+script.wstring()+L"\"";
  if(reinterpret_cast<INT_PTR>(ShellExecuteW(w,L"open",ps.c_str(),args.c_str(),nullptr,SW_SHOWNORMAL))<=32)MessageBoxW(w,L"Nie udało się uruchomić modułu.",L"OsamkaOS",MB_OK|MB_ICONERROR);
+}
+void prepareUsb(HWND w){
+ if(!validIso()){MessageBoxW(w,L"Najpierw wybierz oryginalny plik ISO.",L"OsamkaOS",MB_OK|MB_ICONWARNING);return;}
+ if(MessageBoxW(w,L"Moduł przygotowuje nośnik z oryginalnym Windows. Wymaga pustego pendrive'a FAT32 i potwierdzenia jego litery. Nie formatuje dysków ani nie integruje jeszcze OsamkaOS. Kontynuować?",L"OsamkaOS / USB",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)!=IDYES)return;
+ wchar_t exe[32768]{};DWORD len=GetModuleFileNameW(nullptr,exe,32768);if(!len||len>=32768)return;
+ auto script=std::filesystem::path(exe).parent_path()/L"USB"/L"Prepare-InstallUSB.ps1";
+ if(GetFileAttributesW(script.c_str())==INVALID_FILE_ATTRIBUTES){MessageBoxW(w,L"Brak modułu USB. Rozpakuj całą paczkę.",L"OsamkaOS",MB_OK|MB_ICONERROR);return;}
+ wchar_t sys[MAX_PATH]{};UINT n=GetSystemDirectoryW(sys,MAX_PATH);if(!n||n>=MAX_PATH)return;
+ auto ps=std::filesystem::path(sys)/L"WindowsPowerShell"/L"v1.0"/L"powershell.exe";
+ auto args=L"-NoLogo -NoProfile -NoExit -File \""+script.wstring()+L"\" -SourceIso \""+isoPath+L"\" -Apply";
+ if(reinterpret_cast<INT_PTR>(ShellExecuteW(w,L"runas",ps.c_str(),args.c_str(),nullptr,SW_SHOWNORMAL))<=32)MessageBoxW(w,L"Nie uruchomiono modułu USB.",L"OsamkaOS",MB_OK|MB_ICONWARNING);
 }
 bool validName(const std::wstring& s){
  if(s.empty()||s.size()>20||s.front()==L' '||s.back()==L' '||s==L"."||s==L"..")return false;
@@ -100,7 +112,7 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
   isoBox=child(w,L"EDIT",L"Wybierz pobrany plik ISO",WS_BORDER|ES_READONLY|ES_AUTOHSCROLL,isoId);
   browseButton=child(w,L"BUTTON",L"Wybierz ISO...",BS_PUSHBUTTON,browseId);
   usbButton=child(w,L"BUTTON",L"Instalacja przez USB",BS_AUTOCHECKBOX,usbId);
-  usbHelpButton=child(w,L"BUTTON",L"Zasady USB / dyski",BS_PUSHBUTTON,usbHelpId);
+  usbHelpButton=child(w,L"BUTTON",L"Przygotuj USB...",BS_PUSHBUTTON,usbHelpId);
   downloadButton=child(w,L"BUTTON",L"Pobierz pakiety",BS_PUSHBUTTON,downloadId);
   netButton=child(w,L"BUTTON",L"Pakiety .NET",BS_PUSHBUTTON,netId);
   if(!isoBox||!browseButton||!usbButton||!usbHelpButton||!downloadButton||!netButton)return -1;
@@ -131,7 +143,8 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
   case updateId:refresh(w);return 0;
   case downloadId:openUpdateDownloader(w);return 0;
   case netId:ShellExecuteW(w,L"open",L"https://www.catalog.update.microsoft.com/Search.aspx?q=KB5139773+22H2",nullptr,nullptr,SW_SHOWNORMAL);return 0;
-  case usbHelpId:MessageBoxW(w,L"Tryb USB: przygotowanie nośnika ESD-USB i rozruch Windows Setup. Dopiero po uruchomieniu z USB wybierasz dysk docelowy. Usuń partycje tylko na dysku przeznaczonym do instalacji. Pozostałe dyski i USB pozostają chronione. W tej wersji nie ma zapisu ani formatowania.",L"OsamkaOS / USB",MB_OK|MB_ICONINFORMATION);return 0;
+  case usbId:refresh(w);return 0;
+  case usbHelpId:prepareUsb(w);return 0;
   case infoId:ShellExecuteW(w,L"open",L"https://catalog.update.microsoft.com/ScopedViewInline.aspx?updateid=a368a53d-af28-419a-ad82-bb5fa8017069",nullptr,nullptr,SW_SHOWNORMAL);return 0;
   case nextId:
    if(page==6){DestroyWindow(w);return 0;}
