@@ -27,3 +27,12 @@ USB/Build-InstallImage.ps1 creates a new, uniquely named work directory inside a
     .\USB\Build-InstallImage.ps1 -SourceIso 'D:\Win10_22H2_Polish_x64v1.iso' -Edition Pro -OutputDirectory 'D:\OsamkaWork' -Apply
 
 Optional updates require -PackagePlan pointing to a trusted local servicing plan with independently verified hashes and -ConfirmEsuEntitlement. The download report is not a trusted package plan. No ESU bypass. The builder exports only the chosen edition to index 1, mounts the candidate WIM, verifies offline registry build/edition, optionally invokes the servicing module, inventories packages, commits the mount and writes BUILD-REPORT.json with output SHA-256. Failed runs preserve logs and attempt to discard only their own mount. Treat a directory without a successful build report as incomplete. This is not a bootable ISO/USB, not a fully verified patched image, and not yet connected to the native UI. No actual OS image build has been tested by CI; CI checks syntax.
+
+
+## Candidate WIM to ESD-USB
+
+Prepare-InstallUSB.ps1 optionally accepts -BuildReport with a local BUILD-REPORT.json from Build-InstallImage.ps1. The accompanying install.wim must match the report's length, SHA-256, source baseline, single image index, edition and architecture. The report is unsigned: consistency checks are not a publisher signature. Only use your own trusted build.
+
+    .\USB\Prepare-InstallUSB.ps1 -SourceIso 'D:\Win10_22H2_Polish_x64v1.iso' -BuildReport 'D:\OsamkaWork\OsamkaOS-build-<id>\BUILD-REPORT.json' -DriveLetter E -Apply
+
+The script requires an empty FAT32 USB volume and explicit consent (including TEST CANDIDATE for the experimental image). Original setup and boot files are copied; original install.esd/install.wim are excluded when replacing the image. A WIM >=4 GiB is split using DISM; split output sizes are checked, and a receipt records output hashes. Free-space check is conservative (ISO bytes + candidate bytes + 128 MiB). No partition formatting or deletion is performed. The new candidate mode is currently available via PowerShell; the C++ button still launches stock-media mode. No first-logon optimizations, actual boot test, or final servicing verification yet. CI validates syntax only.
