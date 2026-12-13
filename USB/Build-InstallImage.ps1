@@ -11,9 +11,12 @@ param(
     [switch]$PassThru,
     [switch]$DebloatApps,
     [switch]$RemoveXboxApps,
-    [switch]$FirstLogon
+    [switch]$FirstLogon,
+    [string]$PreferredAccount
 )
 $ErrorActionPreference='Stop'
+if ($PreferredAccount -and ($PreferredAccount.Length -gt 20 -or $PreferredAccount -ne $PreferredAccount.Trim() -or $PreferredAccount -match '["/\\\[\]:;|=,+*?<>@\x00-\x1f]' -or $PreferredAccount -match '^[. ]+$' -or $PreferredAccount.EndsWith('.'))) {throw 'Invalid preferred account name.'}
+$includePayload=[bool]$FirstLogon -or [bool]$PreferredAccount
 if ($RemoveXboxApps -and -not $DebloatApps) {throw 'Xbox removal requires explicit Appx debloat selection.'}
 Import-Module Dism -ErrorAction Stop
 $expected='96aad9e4b20b6e3f5fea40b981263e854f6c879472369d5ce8324aae1f6b7556'
@@ -75,7 +78,7 @@ try {
     if ($exported.Count -ne 1 -or $exported[0].ImageIndex -ne 1) {throw 'Unexpected exported image indexes.'}
     Mount-WindowsImage -Path $mount -ImagePath $wim -Index 1 -CheckIntegrity -LogPath $log -ScratchDirectory $scratch | Out-Null
     $mounted=$true
-    if ($FirstLogon) {
+    if ($includePayload) {
         # Only the builder's newly mounted WIM is changed; never the host Windows tree.
         $payload=Join-Path $mount 'Windows\OsamkaOS'
         if (Test-Path -LiteralPath $payload) {throw 'Unexpected existing first-logon payload.'}
@@ -99,6 +102,8 @@ try {
             Copy-Item -LiteralPath $file.FullName -Destination $dest
             if ((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash) {throw "First-logon payload mismatch: $name"}
         }
+        $config=[pscustomobject]@{schema=1;preferredAccount=$PreferredAccount;optimize=[bool]$FirstLogon}
+        $config | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $payload 'SETUP-CONFIG.json') -Encoding UTF8
         $control=Join-Path (Split-Path $PSScriptRoot -Parent) 'OsamkaOSControl.exe'
         if (Test-Path -LiteralPath $control -PathType Leaf) {
             $file=Get-Item -LiteralPath $control
@@ -120,7 +125,7 @@ try {
             $actualEdition=[string]$key.GetValue('EditionID')
             if ($build -ne '19045' -or $version -ne '22H2' -or $actualEdition -ne $editionId) {throw "Unexpected offline OS: $build $version $actualEdition"}
         } finally {$key.Dispose()}
-        if ($FirstLogon) {
+        if ($includePayload) {
             $once=[Microsoft.Win32.Registry]::LocalMachine.CreateSubKey("$hive\Microsoft\Windows\CurrentVersion\RunOnce")
             try {
                 if ($once.GetValueNames() -contains 'OsamkaOS.FirstLogon') {throw 'Unexpected existing OsamkaOS RunOnce value.'}
@@ -160,7 +165,9 @@ try {
         offlineBuild=$build
         displayVersion=$version
         updatesSubmitted=[bool]$PackagePlan
-        firstLogonConfigured=[bool]$FirstLogon
+        firstLogonConfigured=$includePayload
+        preferredAccountConfigured=[bool]$PreferredAccount
+        optimizationPromptConfigured=[bool]$FirstLogon
         debloatApplied=[bool]$DebloatApps
         appxRemoved=if ($appReport) {@($appReport.results | Where-Object status -eq 'removed').Count} else {0}
         finalBuildVerified=$false
