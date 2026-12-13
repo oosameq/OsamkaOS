@@ -5,7 +5,11 @@ param(
     [Parameter(Mandatory=$true)][string]$SourceIso,
     [Parameter(Mandatory=$true)][ValidateSet('Home','Pro')][string]$Edition,
     [switch]$WithUpdates,
-    [switch]$PrepareUsb
+    [switch]$PrepareUsb,
+    [switch]$WizardOptions,
+    [switch]$DebloatApps,
+    [switch]$RemoveXboxApps,
+    [switch]$FirstLogon
 )
 $ErrorActionPreference='Stop'
 Write-Host 'OsamkaOS - experimental image build'
@@ -23,11 +27,18 @@ if ($WithUpdates) {
     $params.PackagePlan=$plan
     $params.ConfirmEsuEntitlement=$true
 }
+if ($WizardOptions) {
+    if ($RemoveXboxApps -and -not $DebloatApps) {throw 'Xbox removal requires Appx cleanup.'}
+    $params.DebloatApps=[bool]$DebloatApps
+    $params.RemoveXboxApps=[bool]$RemoveXboxApps
+    $params.FirstLogon=[bool]$FirstLogon
+} else {
 if ((Read-Host 'Type DEBLOAT to remove the listed optional provisioned apps, or Enter to keep them') -ceq 'DEBLOAT') {
     $params.DebloatApps=$true
     if ((Read-Host 'Type XBOX to also remove Xbox UI apps (may affect Game Pass and gaming overlays)') -ceq 'XBOX') {$params.RemoveXboxApps=$true}
 }
 if ((Read-Host 'Type FIRSTLOGON to include the optional one-time interactive optimizer, or Enter to skip') -ceq 'FIRSTLOGON') {$params.FirstLogon=$true}
+}
 if ((Read-Host 'Type BUILD to create a new candidate WIM') -cne 'BUILD') {throw 'Cancelled.'}
 $reports=@(& (Join-Path $PSScriptRoot 'Build-InstallImage.ps1') @params -Confirm:$false)
 if ($reports.Count -ne 1 -or $reports[0] -isnot [string] -or -not (Test-Path -LiteralPath $reports[0] -PathType Leaf)) {throw 'Build did not return a successful report. USB preparation not started.'}
@@ -35,8 +46,10 @@ $reportPath=$reports[0]
 Write-Host "Build report: $reportPath"
 if ($PrepareUsb) {
     Write-Host 'An empty FAT32 USB is required. Existing data will not be erased by this launcher.'
-    & (Join-Path $PSScriptRoot 'Prepare-InstallUSB.ps1') -SourceIso $SourceIso -BuildReport $reportPath -Apply
+    $usbResult=@(& (Join-Path $PSScriptRoot 'Prepare-InstallUSB.ps1') -SourceIso $SourceIso -BuildReport $reportPath -Apply -PassThru)
+    if ($usbResult.Count -ne 1 -or $usbResult[0].completed -ne $true) {throw 'USB preparation was cancelled or did not return completion. WIM build retained.'}
 } else {
     Write-Host 'Build only: no USB writes requested.'
 }
 Write-Host 'Experimental workflow finished. Check the reports; boot and final Windows servicing remain unverified.'
+exit 0
