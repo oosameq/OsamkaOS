@@ -1,6 +1,6 @@
 #Requires -Version 5.1
 [CmdletBinding()]
-param()
+param([switch]$Manual)
 $ErrorActionPreference='Stop'
 $os=Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
 if ($os.CurrentBuildNumber -ne '19045' -or $os.DisplayVersion -ne '22H2' -or (Test-Path 'HKLM:\SYSTEM\CurrentControlSet\Control\MiniNT')) {throw 'Expected installed Windows 10 22H2.'}
@@ -76,7 +76,7 @@ if ($preferred) {
     $report.steps += [pscustomobject]@{name='local-account-check';status='verified';error=$null}
     SaveReport
 }
-if (-not $offerOptimization) {
+if (-not $offerOptimization -and -not $Manual) {
     Write-Host 'Automatic first-logon optimization was not selected. To configure manually, use Control or the individual modules.'
     return
 }
