@@ -21,8 +21,8 @@
 #pragma comment(lib, "gdiplus.lib")
 namespace {
 constexpr COLORREF bg=RGB(9,11,25),fg=RGB(237,242,255),accent=RGB(57,198,255);
-constexpr int nextId=101,backId=102,closeId=103,homeId=104,proId=105,updateId=106,userId=107,infoId=108,isoId=109,browseId=110,usbId=111,downloadId=112,usbHelpId=113,netId=114,inspectId=115,buildId=116;
-HWND nextButton,backButton,closeButton,homeButton,proButton,updateButton,userBox,infoButton,isoBox,browseButton,usbButton,downloadButton,usbHelpButton,netButton,inspectButton,buildButton;
+constexpr int nextId=101,backId=102,closeId=103,homeId=104,proId=105,updateId=106,userId=107,infoId=108,isoId=109,browseId=110,usbId=111,downloadId=112,usbHelpId=113,netId=114,inspectId=115,buildId=116,debloatId=117,xboxId=118,firstLogonId=119,controlId=120;
+HWND nextButton,backButton,closeButton,homeButton,proButton,updateButton,userBox,infoButton,isoBox,browseButton,usbButton,downloadButton,usbHelpButton,netButton,inspectButton,buildButton,debloatButton,xboxButton,firstLogonButton,controlButton;
 HFONT font,headline,smallFont;
 HBRUSH brush;
 std::unique_ptr<Gdiplus::Image> background;
@@ -44,8 +44,13 @@ int page=0;
 bool pro=false,updates=true;
 std::wstring username,isoPath;
 bool usb=false;
+HANDLE deploymentProcess=nullptr;
+constexpr UINT_PTR deploymentTimer=18;
+DWORD deploymentExit=STILL_ACTIVE;
+bool deploymentAttempted=false;
+bool deploymentComplete=false;
 const wchar_t* titles[]={L"Witaj w OsamkaOS",L"Wybierz system",L"Konto lokalne",L"Optymalizacja",L"Weryfikacja",L"Control i personalizacja",L"Zakończenie"};
-const wchar_t* descriptions[]={L"Windows 10 22H2 | x64 | Gaming Edition\nWydajność. Minimalizm. Kontrola.",L"Źródło: oryginalny obraz ISO Windows 10 22H2 x64.\nAktualizacje: KB5143583 (19045.7943), .NET KB5137288 / KB5137285.\nPakiety pobierane oddzielnie. Wymagane uprawnienia ESU.",L"Podaj nazwę lokalnego konta.\nTo jest plan konfiguracji; konto nie zostanie utworzone.",L"Plan: usuwanie zbędnych aplikacji, RAM, zasilanie,\nefekty wizualne, prywatność, Chrome.\nSilnik wykonawczy nie jest jeszcze dostępny.",L"Brak wykonanych operacji. To wersja testowa interfejsu.",L"Plan: OsamkaOS Control, historia zmian, tapeta i motyw.",L"Zakończono podgląd konfiguracji.\nNie zmieniono systemu ani plików ISO."};
+const wchar_t* descriptions[]={L"Windows 10 22H2 | x64 | Gaming Edition\nWydajność. Minimalizm. Kontrola.",L"Wybierz oryginalny obraz ISO, edycję i aktualizacje.\nOpcja USB przygotuje pusty pendrive FAT32.",L"Podaj preferowaną nazwę konta lokalnego.\nUtwórz je w Windows OOBE. Hasło nie jest zapisywane.",L"Wybierz modyfikacje obrazu i konfigurator pierwszego logowania.\nRAM, CPU, zasilanie i prywatność skonfigurujesz po instalacji.",L"Stan budowania obrazu oraz przygotowania nośnika.",L"OsamkaOS Control: raporty, przywracanie i personalizacja.\nModuły Chrome, OneDrive, Edge i BitLocker są dostępne po instalacji.",L"Przygotowanie obrazu to nie zakończenie instalacji Windows.\nUruchom Windows Setup z nośnika, a następnie przejdź przez OOBE."};
 void releaseTarget(){renderBitmap.Reset();renderBrush.Reset();renderTarget.Reset();}
 void releaseRenderer(){releaseTarget();imageSource.Reset();textSmall.Reset();textHeadline.Reset();textNormal.Reset();writeFactory.Reset();d2dFactory.Reset();}
 void initializeRenderer(){
@@ -102,11 +107,17 @@ void startTransition(HWND w){BOOL enabled=TRUE;SystemParametersInfoW(SPI_GETCLIE
 void visible(HWND h,bool show){ShowWindow(h,show?SW_SHOW:SW_HIDE);}
 void refresh(HWND w){
  visible(homeButton,page==1);visible(proButton,page==1);visible(updateButton,page==1);visible(infoButton,page==1);
- for(HWND h:{isoBox,browseButton,usbButton,downloadButton,usbHelpButton,netButton,inspectButton,buildButton})visible(h,page==1);
+ for(HWND h:{isoBox,browseButton,usbButton,downloadButton,netButton,inspectButton})visible(h,page==1);
+ visible(usbHelpButton,false);visible(buildButton,false);
+ for(HWND h:{debloatButton,xboxButton,firstLogonButton})visible(h,page==3);
+ visible(controlButton,page==5);
+ EnableWindow(xboxButton,SendMessageW(debloatButton,BM_GETCHECK,0,0)==BST_CHECKED);
  EnableWindow(downloadButton,SendMessageW(updateButton,BM_GETCHECK,0,0)==BST_CHECKED);
  EnableWindow(usbHelpButton,SendMessageW(usbButton,BM_GETCHECK,0,0)==BST_CHECKED);
- visible(userBox,page==2);EnableWindow(backButton,page>0);
- SetWindowTextW(nextButton,page==6?L"Zamknij":L"Dalej >");
+ visible(userBox,page==2);EnableWindow(backButton,page>0&&!deploymentProcess&&!(page==4&&deploymentComplete));
+ EnableWindow(closeButton,!deploymentProcess);
+ EnableWindow(nextButton,!deploymentProcess&&(page!=4||deploymentComplete));
+ SetWindowTextW(nextButton,page==6?L"Zamknij":page==3?L"Rozpocznij":L"Dalej >");
  InvalidateRect(w,nullptr,TRUE);
 }
 void layout(HWND w){
@@ -130,6 +141,10 @@ void layout(HWND w){
  MoveWindow(usbHelpButton,x+width/2,y+4*(row+4),width/2-8,row,TRUE);
  MoveWindow(buildButton,x,y+5*(row+4),width,row,TRUE);
  MoveWindow(userBox,x,y,width,40,TRUE);
+ MoveWindow(debloatButton,x,y,width,40,TRUE);
+ MoveWindow(xboxButton,x,y+44,width,40,TRUE);
+ MoveWindow(firstLogonButton,x,y+88,width,40,TRUE);
+ MoveWindow(controlButton,x,y,width,44,TRUE);
 }
 HWND child(HWND w,const wchar_t* cls,const wchar_t* name,DWORD style,int id){
  HWND h=CreateWindowExW(0,cls,name,WS_CHILD|WS_TABSTOP|style,0,0,0,0,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),GetModuleHandleW(nullptr),nullptr);
@@ -171,24 +186,30 @@ void openUpdateDownloader(HWND w){
  auto args=L"-NoLogo -NoProfile -NoExit -File \""+script.wstring()+L"\"";
  if(reinterpret_cast<INT_PTR>(ShellExecuteW(w,L"open",ps.c_str(),args.c_str(),nullptr,SW_SHOWNORMAL))<=32)MessageBoxW(w,L"Nie udało się uruchomić modułu.",L"OsamkaOS",MB_OK|MB_ICONERROR);
 }
-void startDeployment(HWND w,bool withUsb){
- if(!validIso()){MessageBoxW(w,L"Najpierw wybierz oryginalny plik ISO.",L"OsamkaOS",MB_OK|MB_ICONWARNING);return;}
+bool startDeployment(HWND w,bool withUsb){
+ if(!validIso()){MessageBoxW(w,L"Najpierw wybierz oryginalny plik ISO.",L"OsamkaOS",MB_OK|MB_ICONWARNING);return false;}
  const bool updateSelected=SendMessageW(updateButton,BM_GETCHECK,0,0)==BST_CHECKED;
  const auto edition=SendMessageW(proButton,BM_GETCHECK,0,0)==BST_CHECKED?L"Pro":L"Home";
  std::wstring warning=std::wstring(L"Eksperymentalna budowa obrazu Windows 10 ")+edition+L".\nOryginalny ISO i bieżący system pozostaną nienaruszone.";
  if(updateSelected)warning+=L"\nAktualizacje: wymagany zaufany plan pakietów i uprawnienia ESU.";
  if(withUsb)warning+=L"\nPo udanej budowie: pusty pendrive FAT32 i osobne potwierdzenie kopiowania. Bez formatowania dysków.";
  warning+=L"\nKontynuować?";
- if(MessageBoxW(w,warning.c_str(),L"OsamkaOS / Budowa",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)!=IDYES)return;
- wchar_t exe[32768]{};DWORD len=GetModuleFileNameW(nullptr,exe,32768);if(!len||len>=32768)return;
+ if(MessageBoxW(w,warning.c_str(),L"OsamkaOS / Budowa",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)!=IDYES)return false;
+ wchar_t exe[32768]{};DWORD len=GetModuleFileNameW(nullptr,exe,32768);if(!len||len>=32768)return false;
  auto script=std::filesystem::path(exe).parent_path()/L"USB"/L"Start-Deployment.ps1";
- if(GetFileAttributesW(script.c_str())==INVALID_FILE_ATTRIBUTES){MessageBoxW(w,L"Brak modułu budowania. Rozpakuj całą paczkę.",L"OsamkaOS",MB_OK|MB_ICONERROR);return;}
- wchar_t sys[MAX_PATH]{};UINT n=GetSystemDirectoryW(sys,MAX_PATH);if(!n||n>=MAX_PATH)return;
+ if(GetFileAttributesW(script.c_str())==INVALID_FILE_ATTRIBUTES){MessageBoxW(w,L"Brak modułu budowania. Rozpakuj całą paczkę.",L"OsamkaOS",MB_OK|MB_ICONERROR);return false;}
+ wchar_t sys[MAX_PATH]{};UINT n=GetSystemDirectoryW(sys,MAX_PATH);if(!n||n>=MAX_PATH)return false;
  auto ps=std::filesystem::path(sys)/L"WindowsPowerShell"/L"v1.0"/L"powershell.exe";
- auto args=L"-NoLogo -NoProfile -NoExit -File \""+script.wstring()+L"\" -SourceIso \""+isoPath+L"\" -Edition "+edition;
+ auto args=L"-NoLogo -NoProfile -File \""+script.wstring()+L"\" -SourceIso \""+isoPath+L"\" -Edition "+edition;
  if(updateSelected)args+=L" -WithUpdates";
  if(withUsb)args+=L" -PrepareUsb";
- if(reinterpret_cast<INT_PTR>(ShellExecuteW(w,L"runas",ps.c_str(),args.c_str(),nullptr,SW_SHOWNORMAL))<=32)MessageBoxW(w,L"Nie uruchomiono modułu budowania.",L"OsamkaOS",MB_OK|MB_ICONWARNING);
+ args+=L" -WizardOptions";
+ if(SendMessageW(debloatButton,BM_GETCHECK,0,0)==BST_CHECKED){args+=L" -DebloatApps";if(SendMessageW(xboxButton,BM_GETCHECK,0,0)==BST_CHECKED)args+=L" -RemoveXboxApps";}
+ if(SendMessageW(firstLogonButton,BM_GETCHECK,0,0)==BST_CHECKED)args+=L" -FirstLogon";
+ SHELLEXECUTEINFOW launch{};launch.cbSize=sizeof(launch);launch.fMask=SEE_MASK_NOCLOSEPROCESS;launch.hwnd=w;launch.lpVerb=L"runas";launch.lpFile=ps.c_str();launch.lpParameters=args.c_str();launch.nShow=SW_SHOWNORMAL;
+ if(!SetTimer(w,deploymentTimer,500,nullptr))return false;
+ if(!ShellExecuteExW(&launch)||!launch.hProcess){KillTimer(w,deploymentTimer);MessageBoxW(w,L"Nie uruchomiono modułu budowania.",L"OsamkaOS",MB_OK|MB_ICONWARNING);return false;}
+ deploymentProcess=launch.hProcess;deploymentAttempted=true;deploymentComplete=false;deploymentExit=STILL_ACTIVE;return true;
 }
 bool validName(const std::wstring& s){
  if(s.empty()||s.size()>20||s.front()==L' '||s.back()==L' '||s==L"."||s==L"..")return false;
@@ -221,6 +242,13 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
   buildButton=child(w,L"BUTTON",L"Buduj obraz WIM",BS_OWNERDRAW,buildId);
   downloadButton=child(w,L"BUTTON",L"Pobierz pakiety",BS_OWNERDRAW,downloadId);
   netButton=child(w,L"BUTTON",L"Pakiety .NET",BS_OWNERDRAW,netId);
+  debloatButton=child(w,L"BUTTON",L"Usuń zbędne aplikacje Appx",BS_AUTOCHECKBOX,debloatId);
+  xboxButton=child(w,L"BUTTON",L"Usuń aplikacje Xbox (opcjonalnie)",BS_AUTOCHECKBOX,xboxId);
+  firstLogonButton=child(w,L"BUTTON",L"Optymalizacja po instalacji + Control",BS_AUTOCHECKBOX,firstLogonId);
+  controlButton=child(w,L"BUTTON",L"Otwórz OsamkaOS Control",BS_OWNERDRAW,controlId);
+  if(!debloatButton||!xboxButton||!firstLogonButton||!controlButton)return -1;
+  SendMessageW(debloatButton,BM_SETCHECK,BST_CHECKED,0);
+  SendMessageW(firstLogonButton,BM_SETCHECK,BST_CHECKED,0);
   if(!isoBox||!browseButton||!inspectButton||!buildButton||!usbButton||!usbHelpButton||!downloadButton||!netButton)return -1;
   if(!nextButton||!backButton||!closeButton||!homeButton||!proButton||!updateButton||!userBox||!infoButton)return -1;
   SendMessageW(homeButton,BM_SETCHECK,BST_CHECKED,0);
@@ -231,7 +259,15 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
  case WM_SIZE:if(nextButton)layout(w);return 0;
  case WM_CTLCOLORBTN:case WM_CTLCOLORSTATIC:{HDC dc=reinterpret_cast<HDC>(wp);SetTextColor(dc,fg);SetBkColor(dc,bg);return reinterpret_cast<LRESULT>(brush);}
  case WM_ERASEBKGND:return 1;
- case WM_TIMER:if(wp==transitionTimer){if(GetTickCount64()-transitionStart>=180){KillTimer(w,transitionTimer);transitionStart=0;}InvalidateRect(w,nullptr,FALSE);return 0;}break;
+ case WM_TIMER:
+ if(wp==deploymentTimer){
+  if(deploymentProcess&&WaitForSingleObject(deploymentProcess,0)==WAIT_OBJECT_0){
+   if(!GetExitCodeProcess(deploymentProcess,&deploymentExit))deploymentExit=1;
+   CloseHandle(deploymentProcess);deploymentProcess=nullptr;KillTimer(w,deploymentTimer);
+   deploymentComplete=deploymentExit==0;refresh(w);
+  }return 0;
+ }
+ if(wp==transitionTimer){if(GetTickCount64()-transitionStart>=180){KillTimer(w,transitionTimer);transitionStart=0;}InvalidateRect(w,nullptr,FALSE);return 0;}break;
  case WM_DRAWITEM:{
   const auto* d=reinterpret_cast<const DRAWITEMSTRUCT*>(lp);if(!d||d->CtlType!=ODT_BUTTON)break;
   const bool primary=d->CtlID==nextId,disabled=(d->itemState&ODS_DISABLED)!=0,pressed=(d->itemState&ODS_SELECTED)!=0;
@@ -256,6 +292,10 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
   int offset=transitionStart?static_cast<int>(12*(180-std::min<ULONGLONG>(180,GetTickCount64()-transitionStart))/180):0;
   drawText({x+offset,115,r.right-48,190},titles[page],headline,fg);
   drawText({x,200,r.right-48,page==1?std::max(285,static_cast<int>(r.bottom)*43/100):static_cast<int>(r.bottom/2)},descriptions[page],page==1?smallFont:font,fg);
+  if(page==4){
+   std::wstring state=deploymentProcess?L"Trwa przygotowanie. Szczegóły w oknie PowerShell.":deploymentComplete?L"Proces zakończony poprawnie. Rozruch i instalacja pozostają niezweryfikowane.":deploymentAttempted?L"Proces przerwany lub zakończony błędem. Kod: "+std::to_wstring(deploymentExit)+L". Wróć i sprawdź raporty.":L"Nie rozpoczęto budowania.";
+   drawText({x,r.bottom/2,r.right-48,r.bottom-90},state.c_str(),font,accent);
+  }
   if(page==6){auto plan=std::wstring(L"Edycja: ")+(pro?L"Pro":L"Home")+L" | Aktualizacje: "+(updates?L"tak":L"nie")+L" | USB: "+(usb?L"tak":L"nie");drawText({x,r.bottom/2,r.right-48,r.bottom-90},plan.c_str(),font,accent);}
 
   };
@@ -292,18 +332,24 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
   case downloadId:openUpdateDownloader(w);return 0;
   case netId:ShellExecuteW(w,L"open",L"https://www.catalog.update.microsoft.com/Search.aspx?q=KB5139773+22H2",nullptr,nullptr,SW_SHOWNORMAL);return 0;
   case usbId:refresh(w);return 0;
-  case usbHelpId:startDeployment(w,true);return 0;
-  case buildId:startDeployment(w,false);return 0;
+  case debloatId:if(SendMessageW(debloatButton,BM_GETCHECK,0,0)!=BST_CHECKED)SendMessageW(xboxButton,BM_SETCHECK,BST_UNCHECKED,0);refresh(w);return 0;
+  case controlId:{
+   wchar_t exe[32768]{};DWORD len=GetModuleFileNameW(nullptr,exe,32768);if(!len||len>=32768)return 0;
+   auto control=std::filesystem::path(exe).parent_path()/L"OsamkaOSControl.exe";
+   if(reinterpret_cast<INT_PTR>(ShellExecuteW(w,L"open",control.c_str(),nullptr,nullptr,SW_SHOWNORMAL))<=32)MessageBoxW(w,L"Brak aplikacji Control w paczce.",L"OsamkaOS",MB_OK|MB_ICONWARNING);return 0;
+  }
   case infoId:ShellExecuteW(w,L"open",L"https://catalog.update.microsoft.com/ScopedViewInline.aspx?updateid=a368a53d-af28-419a-ad82-bb5fa8017069",nullptr,nullptr,SW_SHOWNORMAL);return 0;
   case nextId:
    if(page==6){DestroyWindow(w);return 0;}
    if(page==1){if(!validIso()){MessageBoxW(w,L"Najpierw wybierz istniejący plik ISO. Pełna weryfikacja SHA-256 nastąpi przed budową obrazu.",L"OsamkaOS",MB_OK|MB_ICONWARNING);return 0;}usb=SendMessageW(usbButton,BM_GETCHECK,0,0)==BST_CHECKED;pro=SendMessageW(proButton,BM_GETCHECK,0,0)==BST_CHECKED;updates=SendMessageW(updateButton,BM_GETCHECK,0,0)==BST_CHECKED;}
    if(page==2){wchar_t name[21]{};GetWindowTextW(userBox,name,21);if(!validName(name)){MessageBoxW(w,L"Wprowadź poprawną nazwę konta (1–20 znaków).",L"OsamkaOS",MB_OK|MB_ICONWARNING);return 0;}username=name;}
+   if(page==3&&!startDeployment(w,usb))return 0;
+   if(page==4&&!deploymentComplete)return 0;
    ++page;startTransition(w);refresh(w);return 0;
   }
  }break;
- case WM_CLOSE:if(MessageBoxW(w,L"Zamknąć podgląd konfiguracji?",L"OsamkaOS",MB_YESNO|MB_ICONQUESTION)==IDYES)DestroyWindow(w);return 0;
- case WM_DESTROY:KillTimer(w,transitionTimer);releaseRenderer();background.reset();DeleteObject(font);DeleteObject(headline);DeleteObject(smallFont);DeleteObject(brush);PostQuitMessage(0);return 0;
+ case WM_CLOSE:if(deploymentProcess)return 0;if(MessageBoxW(w,L"Zamknąć instalator?",L"OsamkaOS",MB_YESNO|MB_ICONQUESTION)==IDYES)DestroyWindow(w);return 0;
+ case WM_DESTROY:KillTimer(w,deploymentTimer);if(deploymentProcess)CloseHandle(deploymentProcess);KillTimer(w,transitionTimer);releaseRenderer();background.reset();DeleteObject(font);DeleteObject(headline);DeleteObject(smallFont);DeleteObject(brush);PostQuitMessage(0);return 0;
  }
  return DefWindowProcW(w,m,wp,lp);
 }
