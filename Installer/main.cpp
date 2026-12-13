@@ -7,6 +7,7 @@
 #include <string>
 #include <array>
 #include <algorithm>
+#include <objidl.h>
 #include <gdiplus.h>
 #include <memory>
 #pragma comment(lib, "gdiplus.lib")
