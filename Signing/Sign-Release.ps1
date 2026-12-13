@@ -28,7 +28,7 @@ if ($m.schema -ne 1 -or $m.product -ne 'OsamkaOS' -or $m.architecture -ne 'x64' 
 $seen=@{}
 foreach ($e in @($m.files)) {
     $rel=[string]$e.path
-    if ($rel -notmatch '^(?:OsamkaOS(?:Control)?\.exe|(?:CONTROL-SHA256|SHA256|SHA1)\.txt|README\.md|(?:Updates|USB|Optimization|Assets|Benchmarks)/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.(?:ps1|json|txt|cmd|jpg|md))$' -or $seen.ContainsKey($rel)) {throw 'Unexpected or duplicate path.'}
+    if ($rel -notmatch '^(?:OsamkaOS(?:Control)?\.exe|(?:CONTROL-SHA256|SHA256|SHA1|LICENSE)\.txt|README\.md|(?:Updates|USB|Optimization|Assets|Benchmarks)/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.(?:ps1|json|txt|cmd|jpg|md))$' -or $seen.ContainsKey($rel)) {throw 'Unexpected or duplicate path.'}
     if ($rel -match '(?i)(^|/)(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:[./]|$)') {throw 'Reserved path.'}
     $seen[$rel]=$true
     $f=Get-Item -LiteralPath (Join-Path $root.FullName ($rel.Replace('/','\')))
