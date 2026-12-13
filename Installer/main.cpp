@@ -21,8 +21,8 @@
 #pragma comment(lib, "gdiplus.lib")
 namespace {
 constexpr COLORREF bg=RGB(9,11,25),fg=RGB(237,242,255),accent=RGB(57,198,255);
-constexpr int nextId=101,backId=102,closeId=103,homeId=104,proId=105,updateId=106,userId=107,infoId=108,isoId=109,browseId=110,usbId=111,downloadId=112,usbHelpId=113,netId=114,inspectId=115;
-HWND nextButton,backButton,closeButton,homeButton,proButton,updateButton,userBox,infoButton,isoBox,browseButton,usbButton,downloadButton,usbHelpButton,netButton,inspectButton;
+constexpr int nextId=101,backId=102,closeId=103,homeId=104,proId=105,updateId=106,userId=107,infoId=108,isoId=109,browseId=110,usbId=111,downloadId=112,usbHelpId=113,netId=114,inspectId=115,buildId=116;
+HWND nextButton,backButton,closeButton,homeButton,proButton,updateButton,userBox,infoButton,isoBox,browseButton,usbButton,downloadButton,usbHelpButton,netButton,inspectButton,buildButton;
 HFONT font,headline,smallFont;
 HBRUSH brush;
 std::unique_ptr<Gdiplus::Image> background;
@@ -102,7 +102,7 @@ void startTransition(HWND w){BOOL enabled=TRUE;SystemParametersInfoW(SPI_GETCLIE
 void visible(HWND h,bool show){ShowWindow(h,show?SW_SHOW:SW_HIDE);}
 void refresh(HWND w){
  visible(homeButton,page==1);visible(proButton,page==1);visible(updateButton,page==1);visible(infoButton,page==1);
- for(HWND h:{isoBox,browseButton,usbButton,downloadButton,usbHelpButton,netButton,inspectButton})visible(h,page==1);
+ for(HWND h:{isoBox,browseButton,usbButton,downloadButton,usbHelpButton,netButton,inspectButton,buildButton})visible(h,page==1);
  EnableWindow(downloadButton,SendMessageW(updateButton,BM_GETCHECK,0,0)==BST_CHECKED);
  EnableWindow(usbHelpButton,SendMessageW(usbButton,BM_GETCHECK,0,0)==BST_CHECKED);
  visible(userBox,page==2);EnableWindow(backButton,page>0);
@@ -111,11 +111,11 @@ void refresh(HWND w){
 }
 void layout(HWND w){
  RECT r{};GetClientRect(w,&r);
- int x=r.right/3,y=r.bottom/2, width=r.right-x-48;
+ int x=r.right/3,y=std::max(285,static_cast<int>(r.bottom)*43/100), width=r.right-x-48;
  MoveWindow(closeButton,r.right-100,18,80,40,TRUE);
  MoveWindow(backButton,x,r.bottom-76,140,48,TRUE);
  MoveWindow(nextButton,r.right-210,r.bottom-76,162,48,TRUE);
- int row=std::max(28,std::min(40,(static_cast<int>(r.bottom)-y-88)/5));
+ int row=std::max(24,std::min(40,(static_cast<int>(r.bottom)-y-100)/6-4));
  const int actionWidth=std::min(145,width/4);
  MoveWindow(isoBox,x,y,width-2*actionWidth-12,row,TRUE);
  MoveWindow(browseButton,x+width-2*actionWidth-6,y,actionWidth,row,TRUE);
@@ -128,6 +128,7 @@ void layout(HWND w){
  MoveWindow(netButton,x+2*width/3,y+3*(row+4),width/3-6,row,TRUE);
  MoveWindow(usbButton,x,y+4*(row+4),width/2-8,row,TRUE);
  MoveWindow(usbHelpButton,x+width/2,y+4*(row+4),width/2-8,row,TRUE);
+ MoveWindow(buildButton,x,y+5*(row+4),width,row,TRUE);
  MoveWindow(userBox,x,y,width,40,TRUE);
 }
 HWND child(HWND w,const wchar_t* cls,const wchar_t* name,DWORD style,int id){
@@ -170,16 +171,24 @@ void openUpdateDownloader(HWND w){
  auto args=L"-NoLogo -NoProfile -NoExit -File \""+script.wstring()+L"\"";
  if(reinterpret_cast<INT_PTR>(ShellExecuteW(w,L"open",ps.c_str(),args.c_str(),nullptr,SW_SHOWNORMAL))<=32)MessageBoxW(w,L"Nie udało się uruchomić modułu.",L"OsamkaOS",MB_OK|MB_ICONERROR);
 }
-void prepareUsb(HWND w){
+void startDeployment(HWND w,bool withUsb){
  if(!validIso()){MessageBoxW(w,L"Najpierw wybierz oryginalny plik ISO.",L"OsamkaOS",MB_OK|MB_ICONWARNING);return;}
- if(MessageBoxW(w,L"Moduł przygotowuje nośnik z oryginalnym Windows. Wymaga pustego pendrive'a FAT32 i potwierdzenia jego litery. Nie formatuje dysków ani nie integruje jeszcze OsamkaOS. Kontynuować?",L"OsamkaOS / USB",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)!=IDYES)return;
+ const bool updateSelected=SendMessageW(updateButton,BM_GETCHECK,0,0)==BST_CHECKED;
+ const auto edition=SendMessageW(proButton,BM_GETCHECK,0,0)==BST_CHECKED?L"Pro":L"Home";
+ std::wstring warning=std::wstring(L"Eksperymentalna budowa obrazu Windows 10 ")+edition+L".\nOryginalny ISO i bieżący system pozostaną nienaruszone.";
+ if(updateSelected)warning+=L"\nAktualizacje: wymagany zaufany plan pakietów i uprawnienia ESU.";
+ if(withUsb)warning+=L"\nPo udanej budowie: pusty pendrive FAT32 i osobne potwierdzenie kopiowania. Bez formatowania dysków.";
+ warning+=L"\nKontynuować?";
+ if(MessageBoxW(w,warning.c_str(),L"OsamkaOS / Budowa",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)!=IDYES)return;
  wchar_t exe[32768]{};DWORD len=GetModuleFileNameW(nullptr,exe,32768);if(!len||len>=32768)return;
- auto script=std::filesystem::path(exe).parent_path()/L"USB"/L"Prepare-InstallUSB.ps1";
- if(GetFileAttributesW(script.c_str())==INVALID_FILE_ATTRIBUTES){MessageBoxW(w,L"Brak modułu USB. Rozpakuj całą paczkę.",L"OsamkaOS",MB_OK|MB_ICONERROR);return;}
+ auto script=std::filesystem::path(exe).parent_path()/L"USB"/L"Start-Deployment.ps1";
+ if(GetFileAttributesW(script.c_str())==INVALID_FILE_ATTRIBUTES){MessageBoxW(w,L"Brak modułu budowania. Rozpakuj całą paczkę.",L"OsamkaOS",MB_OK|MB_ICONERROR);return;}
  wchar_t sys[MAX_PATH]{};UINT n=GetSystemDirectoryW(sys,MAX_PATH);if(!n||n>=MAX_PATH)return;
  auto ps=std::filesystem::path(sys)/L"WindowsPowerShell"/L"v1.0"/L"powershell.exe";
- auto args=L"-NoLogo -NoProfile -NoExit -File \""+script.wstring()+L"\" -SourceIso \""+isoPath+L"\" -Apply";
- if(reinterpret_cast<INT_PTR>(ShellExecuteW(w,L"runas",ps.c_str(),args.c_str(),nullptr,SW_SHOWNORMAL))<=32)MessageBoxW(w,L"Nie uruchomiono modułu USB.",L"OsamkaOS",MB_OK|MB_ICONWARNING);
+ auto args=L"-NoLogo -NoProfile -NoExit -File \""+script.wstring()+L"\" -SourceIso \""+isoPath+L"\" -Edition "+edition;
+ if(updateSelected)args+=L" -WithUpdates";
+ if(withUsb)args+=L" -PrepareUsb";
+ if(reinterpret_cast<INT_PTR>(ShellExecuteW(w,L"runas",ps.c_str(),args.c_str(),nullptr,SW_SHOWNORMAL))<=32)MessageBoxW(w,L"Nie uruchomiono modułu budowania.",L"OsamkaOS",MB_OK|MB_ICONWARNING);
 }
 bool validName(const std::wstring& s){
  if(s.empty()||s.size()>20||s.front()==L' '||s.back()==L' '||s==L"."||s==L"..")return false;
@@ -208,10 +217,11 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
   browseButton=child(w,L"BUTTON",L"Wybierz ISO...",BS_OWNERDRAW,browseId);
   inspectButton=child(w,L"BUTTON",L"Sprawdź ISO",BS_OWNERDRAW,inspectId);
   usbButton=child(w,L"BUTTON",L"Instalacja przez USB",BS_AUTOCHECKBOX,usbId);
-  usbHelpButton=child(w,L"BUTTON",L"Przygotuj USB...",BS_OWNERDRAW,usbHelpId);
+  usbHelpButton=child(w,L"BUTTON",L"Buduj + USB",BS_OWNERDRAW,usbHelpId);
+  buildButton=child(w,L"BUTTON",L"Buduj obraz WIM",BS_OWNERDRAW,buildId);
   downloadButton=child(w,L"BUTTON",L"Pobierz pakiety",BS_OWNERDRAW,downloadId);
   netButton=child(w,L"BUTTON",L"Pakiety .NET",BS_OWNERDRAW,netId);
-  if(!isoBox||!browseButton||!inspectButton||!usbButton||!usbHelpButton||!downloadButton||!netButton)return -1;
+  if(!isoBox||!browseButton||!inspectButton||!buildButton||!usbButton||!usbHelpButton||!downloadButton||!netButton)return -1;
   if(!nextButton||!backButton||!closeButton||!homeButton||!proButton||!updateButton||!userBox||!infoButton)return -1;
   SendMessageW(homeButton,BM_SETCHECK,BST_CHECKED,0);
   SendMessageW(updateButton,BM_SETCHECK,BST_CHECKED,0);
@@ -245,7 +255,7 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
   for(int i=0;i<7;++i){auto label=std::wstring(L"0")+std::to_wstring(i+1)+L"  "+titles[i];drawText({32,165+i*step,x-26,165+(i+1)*step},label.c_str(),smallFont,i==page?accent:(i<page?RGB(142,176,194):fg));}
   int offset=transitionStart?static_cast<int>(12*(180-std::min<ULONGLONG>(180,GetTickCount64()-transitionStart))/180):0;
   drawText({x+offset,115,r.right-48,190},titles[page],headline,fg);
-  drawText({x,210,r.right-48,r.bottom/2},descriptions[page],font,fg);
+  drawText({x,200,r.right-48,page==1?std::max(285,static_cast<int>(r.bottom)*43/100):static_cast<int>(r.bottom/2)},descriptions[page],page==1?smallFont:font,fg);
   if(page==6){auto plan=std::wstring(L"Edycja: ")+(pro?L"Pro":L"Home")+L" | Aktualizacje: "+(updates?L"tak":L"nie")+L" | USB: "+(usb?L"tak":L"nie");drawText({x,r.bottom/2,r.right-48,r.bottom-90},plan.c_str(),font,accent);}
 
   };
@@ -282,7 +292,8 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
   case downloadId:openUpdateDownloader(w);return 0;
   case netId:ShellExecuteW(w,L"open",L"https://www.catalog.update.microsoft.com/Search.aspx?q=KB5139773+22H2",nullptr,nullptr,SW_SHOWNORMAL);return 0;
   case usbId:refresh(w);return 0;
-  case usbHelpId:prepareUsb(w);return 0;
+  case usbHelpId:startDeployment(w,true);return 0;
+  case buildId:startDeployment(w,false);return 0;
   case infoId:ShellExecuteW(w,L"open",L"https://catalog.update.microsoft.com/ScopedViewInline.aspx?updateid=a368a53d-af28-419a-ad82-bb5fa8017069",nullptr,nullptr,SW_SHOWNORMAL);return 0;
   case nextId:
    if(page==6){DestroyWindow(w);return 0;}
