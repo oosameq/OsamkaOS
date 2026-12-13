@@ -82,6 +82,7 @@ void refresh(){
  scan(local,L"OsamkaOS-app-",L"APP-REMOVAL-REPORT.json",L"Usuwanie aplikacji",false,false);
  scan(common,L"OsamkaOS-performance-",L"PERFORMANCE-REPORT.json",L"RAM / CPU / zasilanie",true,true);
  scan(common,L"OsamkaOS-chrome-",L"CHROME-REPORT.json",L"Instalacja Chrome",true,false);
+ scan(common,L"OsamkaOS-bitlocker-",L"BITLOCKER-REPORT.json",L"BitLocker",true,false);
  for(const auto& r:reports)SendMessageW(listBox,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(r.label.c_str()));
  auto status=L"Raporty: "+std::to_wstring(reports.size())+L" | Wersja 0.1.0 alpha | Bez usług w tle";
  SetWindowTextW(statusBox,status.c_str());
