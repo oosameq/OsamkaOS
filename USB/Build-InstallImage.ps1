@@ -10,7 +10,8 @@ param(
     [switch]$Apply,
     [switch]$PassThru,
     [switch]$DebloatApps,
-    [switch]$RemoveXboxApps
+    [switch]$RemoveXboxApps,
+    [switch]$FirstLogon
 )
 $ErrorActionPreference='Stop'
 if ($RemoveXboxApps -and -not $DebloatApps) {throw 'Xbox removal requires explicit Appx debloat selection.'}
@@ -40,7 +41,7 @@ if ($sourceSha -ne $expected) {throw 'ISO SHA-256 mismatch.'}
 $sourceSha1=(Get-FileHash -LiteralPath $iso.FullName -Algorithm SHA1).Hash
 $id=[Guid]::NewGuid().ToString('N')
 $work=Join-Path $parent.FullName ('OsamkaOS-build-'+$id)
-[pscustomobject]@{source=$iso.FullName;edition=$Edition;output=$work;integrateUpdates=[bool]$PackagePlan;debloatApps=[bool]$DebloatApps;removeXboxApps=[bool]$RemoveXboxApps;sha256=$sourceSha} | Format-List | Out-Host
+[pscustomobject]@{source=$iso.FullName;edition=$Edition;output=$work;integrateUpdates=[bool]$PackagePlan;debloatApps=[bool]$DebloatApps;removeXboxApps=[bool]$RemoveXboxApps;firstLogon=[bool]$FirstLogon;sha256=$sourceSha} | Format-List | Out-Host
 if (-not $Apply) {Write-Host 'Preview only. No directories created, no images mounted. Repeat with Apply to build an independent WIM.';return}
 if (-not $PSCmdlet.ShouldProcess($work,'Create independent Windows image; service only the new WIM')) {return}
 New-Item -ItemType Directory -Path $work | Out-Null
@@ -74,6 +75,31 @@ try {
     if ($exported.Count -ne 1 -or $exported[0].ImageIndex -ne 1) {throw 'Unexpected exported image indexes.'}
     Mount-WindowsImage -Path $mount -ImagePath $wim -Index 1 -CheckIntegrity -LogPath $log -ScratchDirectory $scratch | Out-Null
     $mounted=$true
+    if ($FirstLogon) {
+        # Only the builder's newly mounted WIM is changed; never the host Windows tree.
+        $payload=Join-Path $mount 'Windows\OsamkaOS'
+        if (Test-Path -LiteralPath $payload) {throw 'Unexpected existing first-logon payload.'}
+        $sourceDir=Join-Path (Split-Path $PSScriptRoot -Parent) 'Optimization'
+        $names=@('Start-FirstLogon.ps1','Set-PerformanceProfile.ps1','Set-UserProfile.ps1','WinUtil-LICENSE.txt','Remove-SupportedApplication.ps1','Manage-BitLocker.ps1','Install-Chrome.ps1','New-OsamkaLocalUser.ps1','Compare-OOProfile.ps1','FIRST-LOGON-README.txt')
+        # Users can read the installed scripts but only administrators/SYSTEM can modify them.
+        $acl=New-Object System.Security.AccessControl.DirectorySecurity
+        $acl.SetAccessRuleProtection($true,$false)
+        $acl.SetOwner([System.Security.Principal.SecurityIdentifier]::new('S-1-5-32-544'))
+        foreach ($sid in @('S-1-5-18','S-1-5-32-544','S-1-5-32-545')) {
+            $identity=[System.Security.Principal.SecurityIdentifier]::new($sid)
+            $rights=if ($sid -eq 'S-1-5-32-545') {[System.Security.AccessControl.FileSystemRights]::ReadAndExecute} else {[System.Security.AccessControl.FileSystemRights]::FullControl}
+            $rule=[System.Security.AccessControl.FileSystemAccessRule]::new($identity,$rights,([System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [System.Security.AccessControl.InheritanceFlags]::ObjectInherit),[System.Security.AccessControl.PropagationFlags]::None,[System.Security.AccessControl.AccessControlType]::Allow)
+            $acl.AddAccessRule($rule)
+        }
+        [IO.Directory]::CreateDirectory($payload,$acl) | Out-Null
+        foreach ($name in $names) {
+            $file=Get-Item -LiteralPath (Join-Path $sourceDir $name)
+            if ($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) {throw "Invalid first-logon source: $name"}
+            $dest=Join-Path $payload $name
+            Copy-Item -LiteralPath $file.FullName -Destination $dest
+            if ((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash) {throw "First-logon payload mismatch: $name"}
+        }
+    }
     $hive='OsamkaBuild_'+$id
     & "$env:SystemRoot\System32\reg.exe" load "HKLM\$hive" (Join-Path $mount 'Windows\System32\config\SOFTWARE') | Out-Null
     if ($LASTEXITCODE -ne 0) {throw 'Cannot load offline SOFTWARE hive.'}
@@ -86,6 +112,17 @@ try {
             $actualEdition=[string]$key.GetValue('EditionID')
             if ($build -ne '19045' -or $version -ne '22H2' -or $actualEdition -ne $editionId) {throw "Unexpected offline OS: $build $version $actualEdition"}
         } finally {$key.Dispose()}
+        if ($FirstLogon) {
+            $once=[Microsoft.Win32.Registry]::LocalMachine.CreateSubKey("$hive\Microsoft\Windows\CurrentVersion\RunOnce")
+            try {
+                if ($once.GetValueNames() -contains 'OsamkaOS.FirstLogon') {throw 'Unexpected existing OsamkaOS RunOnce value.'}
+                # No ! prefix: Windows removes this value before executing it.
+                $command='"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NoExit -File "%SystemRoot%\OsamkaOS\Start-FirstLogon.ps1"'
+                if ($command.Length -gt 260) {throw 'RunOnce command too long.'}
+                $once.SetValue('OsamkaOS.FirstLogon',$command,[Microsoft.Win32.RegistryValueKind]::ExpandString)
+                if ($once.GetValue('OsamkaOS.FirstLogon',$null,[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames) -cne $command) {throw 'RunOnce write did not verify.'}
+            } finally {$once.Dispose()}
+        }
     } finally {
         & "$env:SystemRoot\System32\reg.exe" unload "HKLM\$hive" | Out-Null
         if ($LASTEXITCODE -ne 0) {throw 'Cannot unload offline registry.'}
@@ -115,6 +152,7 @@ try {
         offlineBuild=$build
         displayVersion=$version
         updatesSubmitted=[bool]$PackagePlan
+        firstLogonConfigured=[bool]$FirstLogon
         debloatApplied=[bool]$DebloatApps
         appxRemoved=if ($appReport) {@($appReport.results | Where-Object status -eq 'removed').Count} else {0}
         finalBuildVerified=$false
