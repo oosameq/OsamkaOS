@@ -61,7 +61,7 @@ foreach ($e in $entries) {
     $rel=[string]$e.path
     # Fixed release tree; no rooted paths, dot segments, alternate data streams,
     # arbitrary extensions, or Windows device names.
-    if ($rel -notmatch '^(?:OsamkaOS(?:Control)?\.exe|(?:CONTROL-SHA256|SHA256|SHA1)\.txt|README\.md|(?:Updates|USB|Optimization|Assets|Benchmarks)/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.(?:ps1|json|txt|cmd|jpg|md))$') {throw "Unexpected release path: $rel"}
+    if ($rel -notmatch '^(?:OsamkaOS(?:Control)?\.exe|(?:CONTROL-SHA256|SHA256|SHA1|LICENSE)\.txt|README\.md|(?:Updates|USB|Optimization|Assets|Benchmarks)/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.(?:ps1|json|txt|cmd|jpg|md))$') {throw "Unexpected release path: $rel"}
     if ($rel -match '(?i)(^|/)(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:[./]|$)' -or $seen.ContainsKey($rel)) {throw 'Reserved or duplicate release path.'}
     $seen[$rel]=$true
     if ($e.bytes -isnot [ValueType] -or $e.bytes -le 0 -or $e.bytes -gt 4MB -or $e.sha256 -notmatch '^[a-fA-F0-9]{64}$') {throw 'Invalid file metadata.'}
