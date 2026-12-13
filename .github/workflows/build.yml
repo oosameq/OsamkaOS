@@ -21,7 +21,9 @@ jobs:
             if ($errors.Count) {throw ($errors | Out-String)}
             Write-Host "Syntax OK: $($_.Name)"
           }
-          Write-Host "Validated manifest and servicing syntax: $($m.targetBuild); no image modified"
+          $commands=@(Get-Content USB/WinPE/List-Disks.txt | ForEach-Object {$_.Trim()} | Where-Object {$_})
+          if (($commands -join '|') -cne 'list disk|list volume|exit') {throw 'Unexpected WinPE disk inventory commands'}
+          Write-Host "Validated manifest, servicing syntax and read-only disk inventory: $($m.targetBuild); no image modified"
       - name: Package
         shell: pwsh
         run: |
