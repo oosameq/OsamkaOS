@@ -31,6 +31,14 @@ jobs:
           Copy-Item Updates/*.json,Updates/*.ps1 dist/Updates
           Copy-Item USB dist/USB -Recurse
           Copy-Item Docs/INSTALLER.md dist/README.md
+          New-Item -ItemType Directory dist/Assets | Out-Null
+          Copy-Item Assets/README.txt dist/Assets/README.txt
+          if (Test-Path Assets/cs16-background.jpg -PathType Leaf) {
+            $asset=Get-Item Assets/cs16-background.jpg
+            if ($asset.Length -gt 2MB) {throw 'Theme asset exceeds 2 MiB'}
+            Copy-Item $asset.FullName dist/Assets/cs16-background.jpg
+            (Get-FileHash $asset.FullName -Algorithm SHA256).Hash | Set-Content dist/Assets/SHA256.txt
+          }
           $exe=Get-Item dist/OsamkaOS.exe
           if ($exe.Length -gt 1MB) {throw 'Installer exceeds 1 MiB'}
           Write-Host "Installer bytes: $($exe.Length)"
