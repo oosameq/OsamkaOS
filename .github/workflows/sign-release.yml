@@ -1,0 +1,155 @@
+name: Microsoft Artifact Signing - release
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    environment: production-signing
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build -A x64
+      - run: cmake --build build --config Release
+      - name: Validate update manifest and servicing script
+        shell: pwsh
+        run: |
+          $m=Get-Content Updates/windows10-22h2-x64.json -Raw | ConvertFrom-Json
+          if ($m.schema -ne 1 -or $m.architecture -ne 'x64' -or $m.displayVersion -ne '22H2' -or $m.targetBuild -notmatch '^19045\.[0-9]+$') {throw 'Invalid update baseline'}
+          Get-ChildItem Updates,USB,Optimization,Benchmarks,Signing,Bundle -Filter *.ps1 -Recurse | ForEach-Object {
+            $tokens=$null; $errors=$null
+            [System.Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$tokens,[ref]$errors) | Out-Null
+            if ($errors.Count) {throw ($errors | Out-String)}
+            Write-Host "Syntax OK: $($_.Name)"
+          }
+          $commands=@(Get-Content USB/WinPE/List-Disks.txt | ForEach-Object {$_.Trim()} | Where-Object {$_})
+          if (($commands -join '|') -cne 'list disk|list volume|exit') {throw 'Unexpected WinPE disk inventory commands'}
+          Write-Host "Validated manifest, servicing syntax and read-only disk inventory: $($m.targetBuild); no image modified"
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory dist | Out-Null
+          Copy-Item build/Release/OsamkaOS.exe,build/Release/OsamkaOSControl.exe dist
+          New-Item -ItemType Directory dist/Updates | Out-Null
+          Copy-Item Updates/*.json,Updates/*.ps1 dist/Updates
+          Copy-Item USB dist/USB -Recurse
+          Copy-Item Optimization dist/Optimization -Recurse
+          Copy-Item Benchmarks dist/Benchmarks -Recurse
+          Copy-Item Docs/INSTALLER.md dist/README.md
+          New-Item -ItemType Directory dist/Assets | Out-Null
+          Copy-Item Assets/README.txt dist/Assets/README.txt
+          if (Test-Path Assets/cs16-background.jpg -PathType Leaf) {
+            $asset=Get-Item Assets/cs16-background.jpg
+            if ($asset.Length -gt 2MB) {throw 'Theme asset exceeds 2 MiB'}
+            Copy-Item $asset.FullName dist/Assets/cs16-background.jpg
+            (Get-FileHash $asset.FullName -Algorithm SHA256).Hash | Set-Content dist/Assets/SHA256.txt
+          }
+      - name: Azure OIDC login
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Sign dist with Microsoft Artifact Signing
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AZURE_SIGNING_PROFILE }}
+          files-folder: ${{ github.workspace }}/dist
+          files-folder-filter: exe,ps1
+          files-folder-recurse: true
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          cache-dependencies: false
+      - name: Verify dist signatures
+        shell: pwsh
+        env:
+          EXPECTED_SUBJECT: ${{ vars.AZURE_SIGNING_SUBJECT }}
+        run: |
+          if (-not $env:EXPECTED_SUBJECT) {throw 'Expected verified publisher subject must be configured.'}
+          $files=@(Get-ChildItem dist -Recurse -File | Where-Object Extension -in @('.exe','.ps1'))
+          if (-not $files.Count) {throw 'No signed files found.'}
+          foreach ($file in $files) {
+            $sig=Get-AuthenticodeSignature -LiteralPath $file.FullName
+            if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -cne $env:EXPECTED_SUBJECT -or -not $sig.TimeStamperCertificate) {throw "Publisher or timestamp verification failed: $($file.Name)"}
+            Write-Host "Verified: $($file.Name)"
+          }
+      - name: Regenerate release hashes after signing
+        shell: pwsh
+        env:
+          EXPECTED_SUBJECT: ${{ vars.AZURE_SIGNING_SUBJECT }}
+        run: |
+          $exe=Get-Item dist/OsamkaOS.exe
+          if ($exe.Length -gt 1MB) {throw 'Installer exceeds 1 MiB'}
+          Write-Host "Installer bytes: $($exe.Length)"
+          $control=Get-Item dist/OsamkaOSControl.exe
+          if ($control.Length -gt 1MB) {throw 'Control exceeds 1 MiB'}
+          Write-Host "Control bytes: $($control.Length)"
+          (Get-FileHash $control.FullName -Algorithm SHA256).Hash | Set-Content dist/CONTROL-SHA256.txt
+          (Get-FileHash $exe.FullName -Algorithm SHA256).Hash | Set-Content dist/SHA256.txt
+          (Get-FileHash $exe.FullName -Algorithm SHA1).Hash | Set-Content dist/SHA1.txt
+          $root=(Resolve-Path dist).Path
+          $files=@(Get-ChildItem -LiteralPath $root -File -Recurse | Sort-Object FullName | ForEach-Object {
+            [ordered]@{path=$_.FullName.Substring($root.Length+1).Replace('\','/');bytes=$_.Length;sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()}
+          })
+          $release=[ordered]@{schema=1;product='OsamkaOS';architecture='x64';version="0.1.0-alpha.$env:GITHUB_RUN_NUMBER";commit=$env:GITHUB_SHA;publisherSubject=$env:EXPECTED_SUBJECT;files=$files}
+          $release | ConvertTo-Json -Depth 6 | Set-Content dist/RELEASE-MANIFEST.json -Encoding utf8
+          $digest=(Get-FileHash dist/RELEASE-MANIFEST.json -Algorithm SHA256).Hash
+          Write-Host "Release manifest SHA-256: $digest"
+          $digest | Set-Content dist/RELEASE-MANIFEST-SHA256.txt
+          if ((Get-ChildItem dist -File -Recurse | Measure-Object Length -Sum).Sum -gt 20MB) {throw 'Release exceeds 20 MiB'}
+      - name: Build single-file installer from signed modules
+        shell: pwsh
+        run: |
+          & ./Bundle/Pack.ps1 -PackageDirectory dist -GeneratedDirectory bundle-generated
+          $generated=(Resolve-Path bundle-generated).Path
+          cmake -S Bundle -B bundle-build -A x64 "-DGENERATED_DIR=$generated"
+          if ($LASTEXITCODE -ne 0) {throw 'Bundle configuration failed'}
+          cmake --build bundle-build --config Release
+          if ($LASTEXITCODE -ne 0) {throw 'Bundle compilation failed'}
+          New-Item -ItemType Directory single | Out-Null
+          Copy-Item bundle-build/Release/OsamkaOS.exe single/OsamkaOS.exe
+          $file=Get-Item single/OsamkaOS.exe
+          if ($file.Length -gt 21MB) {throw 'Single installer exceeds size limit'}
+          Write-Host "Single installer bytes: $($file.Length)"
+      - name: Sign single with Microsoft Artifact Signing
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AZURE_SIGNING_PROFILE }}
+          files-folder: ${{ github.workspace }}/single
+          files-folder-filter: exe
+          files-folder-recurse: false
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          cache-dependencies: false
+      - name: Verify single signatures
+        shell: pwsh
+        env:
+          EXPECTED_SUBJECT: ${{ vars.AZURE_SIGNING_SUBJECT }}
+        run: |
+          if (-not $env:EXPECTED_SUBJECT) {throw 'Expected verified publisher subject must be configured.'}
+          $files=@(Get-ChildItem single -Recurse -File | Where-Object Extension -in @('.exe','.ps1'))
+          if (-not $files.Count) {throw 'No signed files found.'}
+          foreach ($file in $files) {
+            $sig=Get-AuthenticodeSignature -LiteralPath $file.FullName
+            if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -cne $env:EXPECTED_SUBJECT -or -not $sig.TimeStamperCertificate) {throw "Publisher or timestamp verification failed: $($file.Name)"}
+            Write-Host "Verified: $($file.Name)"
+          }
+      - name: Final signed SHA-256
+        shell: pwsh
+        run: |
+          Write-Host "Signed OsamkaOS SHA-256: $((Get-FileHash single/OsamkaOS.exe -Algorithm SHA256).Hash)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OsamkaOS-single-exe-SIGNED
+          path: single/OsamkaOS.exe
+          if-no-files-found: error
