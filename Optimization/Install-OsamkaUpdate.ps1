@@ -32,8 +32,13 @@ $parent=RegularDirectory $OutputDirectory
 $win=[Environment]::GetFolderPath('Windows').TrimEnd('\')
 if ($parent -eq $win -or $parent.StartsWith($win+'\',[StringComparison]::OrdinalIgnoreCase)) {throw 'Portable update must not write inside Windows.'}
 $manifest=RegularFile (Join-Path $source 'RELEASE-MANIFEST.json')
-if ($manifest.Length -gt 256KB -or (Get-FileHash -LiteralPath $manifest.FullName -Algorithm SHA256).Hash -ne $ManifestSha256) {throw 'Manifest hash mismatch.'}
-$m=Get-Content -LiteralPath $manifest.FullName -Raw | ConvertFrom-Json
+if ($manifest.Length -gt 256KB) {throw 'Manifest too large.'}
+$raw=[IO.File]::ReadAllBytes($manifest.FullName)
+if ($raw.Length -gt 256KB) {throw 'Manifest too large.'}
+$sha=[Security.Cryptography.SHA256]::Create()
+try {$digest=[BitConverter]::ToString($sha.ComputeHash($raw)).Replace('-','')} finally {$sha.Dispose()}
+if ($digest -ne $ManifestSha256) {throw 'Manifest hash mismatch.'}
+$m=[Text.Encoding]::UTF8.GetString($raw).TrimStart([char]0xFEFF) | ConvertFrom-Json
 if ($m.schema -ne 1 -or $m.product -ne 'OsamkaOS' -or $m.architecture -ne 'x64' -or $m.version -notmatch '^\d{1,4}\.\d{1,4}\.\d{1,4}(-alpha\.\d{1,10})?$' -or $m.commit -notmatch '^[a-f0-9]{40}$') {throw 'Invalid release manifest.'}
 $entries=@($m.files)
 if ($entries.Count -lt 2 -or $entries.Count -gt 200) {throw 'Invalid file count.'}
