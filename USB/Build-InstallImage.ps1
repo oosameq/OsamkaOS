@@ -7,7 +7,8 @@ param(
     [Parameter(Mandatory=$true)][string]$OutputDirectory,
     [string]$PackagePlan,
     [switch]$ConfirmEsuEntitlement,
-    [switch]$Apply
+    [switch]$Apply,
+    [switch]$PassThru
 )
 $ErrorActionPreference='Stop'
 Import-Module Dism -ErrorAction Stop
@@ -116,6 +117,7 @@ try {
     $success=$true
     $report | Format-List | Out-Host
     Write-Host "Candidate WIM created: $final. Not bootable media; no live Windows or disk partitions modified."
+    if ($PassThru) {Join-Path $work 'BUILD-REPORT.json'}
 } finally {
     if ($mounted) {
         try {Dismount-WindowsImage -Path $mount -Discard -LogPath $log -ScratchDirectory $scratch | Out-Null}
