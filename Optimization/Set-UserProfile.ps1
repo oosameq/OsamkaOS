@@ -4,6 +4,7 @@ param(
     [switch]$VisualPerformance,
     [switch]$LimitBackgroundApps,
     [switch]$Privacy,
+    [switch]$WinUtilPrivacy,
     [string]$Restore,
     [switch]$Apply
 )
@@ -21,6 +22,11 @@ $definitions=@(
     [pscustomobject]@{id='peek';group='visual';path='Software\Microsoft\Windows\DWM';name='EnableAeroPeek';value=0},
     [pscustomobject]@{id='transparency';group='visual';path='Software\Microsoft\Windows\CurrentVersion\Themes\Personalize';name='EnableTransparency';value=0},
     [pscustomobject]@{id='background-apps';group='background';path='Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications';name='GlobalUserDisabled';value=1},
+    # Curated from WinUtil WPFTweaksTelemetry at 7a08b9683b053f75883619d59b4a65645e7b6284; MIT, see WinUtil-LICENSE.txt.
+    [pscustomobject]@{id='winutil-ink';group='winutil';path='Software\Microsoft\InputPersonalization';name='RestrictImplicitInkCollection';value=1},
+    [pscustomobject]@{id='winutil-text';group='winutil';path='Software\Microsoft\InputPersonalization';name='RestrictImplicitTextCollection';value=1},
+    [pscustomobject]@{id='winutil-contacts';group='winutil';path='Software\Microsoft\InputPersonalization\TrainedDataStore';name='HarvestContacts';value=0},
+    [pscustomobject]@{id='winutil-track-programs';group='winutil';path='Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced';name='Start_TrackProgs';value=0},
     [pscustomobject]@{id='advertising';group='privacy';path='Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo';name='Enabled';value=0},
     [pscustomobject]@{id='tailored-experiences';group='privacy';path='Software\Microsoft\Windows\CurrentVersion\Privacy';name='TailoredExperiencesWithDiagnosticDataEnabled';value=0},
     [pscustomobject]@{id='suggestions';group='privacy';path='Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager';name='SystemPaneSuggestionsEnabled';value=0},
@@ -54,7 +60,7 @@ function SaveJournal {
     else {[IO.File]::Move($temp,$journalPath)}
 }
 if ($Restore) {
-    if ($VisualPerformance -or $LimitBackgroundApps -or $Privacy) {throw 'Choose restore or optimization, not both.'}
+    if ($VisualPerformance -or $LimitBackgroundApps -or $Privacy -or $WinUtilPrivacy) {throw 'Choose restore or optimization, not both.'}
     $f=Get-Item -LiteralPath $Restore
     if ($f.PSIsContainer -or ($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $f.Name -ne 'USER-PROFILE-REPORT.json' -or $f.Length -gt 1MB) {throw 'Expected local user profile report.'}
     $journal=Get-Content -LiteralPath $f.FullName -Raw | ConvertFrom-Json
@@ -89,6 +95,7 @@ $groups=@()
 if ($VisualPerformance) {$groups+='visual'}
 if ($LimitBackgroundApps) {$groups+='background'}
 if ($Privacy) {$groups+='privacy'}
+if ($WinUtilPrivacy) {$groups+='winutil';Write-Warning 'Selected WinUtil privacy preferences may reduce typing personalization and app recommendations.'}
 if (-not $groups.Count) {throw 'Choose at least one profile option.'}
 $changes=@(foreach ($d in ($definitions | Where-Object group -in $groups)) {
     [pscustomobject]@{id=$d.id;before=(ReadValue $d);target=[pscustomobject]@{exists=$true;value=$d.value};status='planned';error=$null}
