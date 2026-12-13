@@ -28,7 +28,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory dist | Out-Null
-          Copy-Item build/Release/OsamkaOS.exe dist
+          Copy-Item build/Release/OsamkaOS.exe,build/Release/OsamkaOSControl.exe dist
           New-Item -ItemType Directory dist/Updates | Out-Null
           Copy-Item Updates/*.json,Updates/*.ps1 dist/Updates
           Copy-Item USB dist/USB -Recurse
@@ -45,6 +45,10 @@ jobs:
           $exe=Get-Item dist/OsamkaOS.exe
           if ($exe.Length -gt 1MB) {throw 'Installer exceeds 1 MiB'}
           Write-Host "Installer bytes: $($exe.Length)"
+          $control=Get-Item dist/OsamkaOSControl.exe
+          if ($control.Length -gt 1MB) {throw 'Control exceeds 1 MiB'}
+          Write-Host "Control bytes: $($control.Length)"
+          (Get-FileHash $control.FullName -Algorithm SHA256).Hash | Set-Content dist/CONTROL-SHA256.txt
           (Get-FileHash $exe.FullName -Algorithm SHA256).Hash | Set-Content dist/SHA256.txt
           (Get-FileHash $exe.FullName -Algorithm SHA1).Hash | Set-Content dist/SHA1.txt
       - uses: actions/upload-artifact@v4
