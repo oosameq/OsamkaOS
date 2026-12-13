@@ -40,6 +40,7 @@ jobs:
           Copy-Item Optimization dist/Optimization -Recurse
           Copy-Item Benchmarks dist/Benchmarks -Recurse
           Copy-Item Docs/INSTALLER.md dist/README.md
+          Copy-Item LICENSE dist/LICENSE.txt
           New-Item -ItemType Directory dist/Assets | Out-Null
           Copy-Item Assets/README.txt dist/Assets/README.txt
           if (Test-Path Assets/cs16-background.jpg -PathType Leaf) {
