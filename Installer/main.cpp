@@ -50,7 +50,7 @@ DWORD deploymentExit=STILL_ACTIVE;
 bool deploymentAttempted=false;
 bool deploymentComplete=false;
 const wchar_t* titles[]={L"Witaj w OsamkaOS",L"Wybierz system",L"Konto lokalne",L"Optymalizacja",L"Weryfikacja",L"Control i personalizacja",L"Zakończenie"};
-const wchar_t* descriptions[]={L"Windows 10 22H2 | x64 | Gaming Edition\nWydajność. Minimalizm. Kontrola.",L"Wybierz oryginalny obraz ISO, edycję i aktualizacje.\nOpcja USB przygotuje pusty pendrive FAT32.",L"Podaj preferowaną nazwę konta lokalnego.\nUtwórz je w Windows OOBE. Hasło nie jest zapisywane.",L"Wybierz modyfikacje obrazu i konfigurator pierwszego logowania.\nRAM, CPU, zasilanie i prywatność skonfigurujesz po instalacji.",L"Stan budowania obrazu oraz przygotowania nośnika.",L"OsamkaOS Control: raporty, przywracanie i personalizacja.\nModuły Chrome, OneDrive, Edge i BitLocker są dostępne po instalacji.",L"Przygotowanie obrazu to nie zakończenie instalacji Windows.\nUruchom Windows Setup z nośnika, a następnie przejdź przez OOBE."};
+const wchar_t* descriptions[]={L"Windows 10 22H2 | x64 | Gaming Edition\nWydajność. Minimalizm. Kontrola.",L"Wybierz oryginalny obraz ISO, edycję i aktualizacje.\nOpcja USB przygotuje pusty pendrive FAT32.",L"Podaj preferowaną nazwę konta lokalnego.\nNazwa zostanie przekazana do konfiguratora po OOBE. Hasło nie jest zapisywane.",L"Wybierz modyfikacje obrazu i konfigurator pierwszego logowania.\nRAM, CPU, zasilanie i prywatność skonfigurujesz po instalacji.",L"Stan budowania obrazu oraz przygotowania nośnika.",L"OsamkaOS Control: raporty, przywracanie i personalizacja.\nModuły Chrome, OneDrive, Edge i BitLocker są dostępne po instalacji.",L"Przygotowanie obrazu to nie zakończenie instalacji Windows.\nUruchom Windows Setup z nośnika, a następnie przejdź przez OOBE."};
 void releaseTarget(){renderBitmap.Reset();renderBrush.Reset();renderTarget.Reset();}
 void releaseRenderer(){releaseTarget();imageSource.Reset();textSmall.Reset();textHeadline.Reset();textNormal.Reset();writeFactory.Reset();d2dFactory.Reset();}
 void initializeRenderer(){
@@ -204,6 +204,12 @@ bool startDeployment(HWND w,bool withUsb){
  if(updateSelected)args+=L" -WithUpdates";
  if(withUsb)args+=L" -PrepareUsb";
  args+=L" -WizardOptions";
+ if(!username.empty()){
+  constexpr wchar_t hex[]=L"0123456789ABCDEF";
+  std::wstring encoded;
+  for(wchar_t c:username){unsigned v=static_cast<unsigned>(c);for(unsigned shift:{0u,8u}){unsigned byte=(v>>shift)&255u;encoded+=hex[byte>>4];encoded+=hex[byte&15];}}
+  args+=L" -AccountHex "+encoded;
+ }
  if(SendMessageW(debloatButton,BM_GETCHECK,0,0)==BST_CHECKED){args+=L" -DebloatApps";if(SendMessageW(xboxButton,BM_GETCHECK,0,0)==BST_CHECKED)args+=L" -RemoveXboxApps";}
  if(SendMessageW(firstLogonButton,BM_GETCHECK,0,0)==BST_CHECKED)args+=L" -FirstLogon";
  SHELLEXECUTEINFOW launch{};launch.cbSize=sizeof(launch);launch.fMask=SEE_MASK_NOCLOSEPROCESS;launch.hwnd=w;launch.lpVerb=L"runas";launch.lpFile=ps.c_str();launch.lpParameters=args.c_str();launch.nShow=SW_SHOWNORMAL;
@@ -212,7 +218,7 @@ bool startDeployment(HWND w,bool withUsb){
  deploymentProcess=launch.hProcess;deploymentAttempted=true;deploymentComplete=false;deploymentExit=STILL_ACTIVE;return true;
 }
 bool validName(const std::wstring& s){
- if(s.empty()||s.size()>20||s.front()==L' '||s.back()==L' '||s==L"."||s==L"..")return false;
+ if(s.empty()||s.size()>20||s.front()==L' '||s.back()==L' '||s==L"."||s==L".."||s.back()==L'.'||std::any_of(s.begin(),s.end(),[](wchar_t c){return c<32;}))return false;
  return s.find_first_of(L"\"/\\[]:;|=,+*?<>@")==std::wstring::npos&&s.find_first_not_of(L". ")!=std::wstring::npos;
 }
 void draw(HDC dc,RECT r,const wchar_t* s,HFONT f,COLORREF c){
