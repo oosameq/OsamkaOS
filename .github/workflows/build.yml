@@ -15,7 +15,7 @@ jobs:
         run: |
           $m=Get-Content Updates/windows10-22h2-x64.json -Raw | ConvertFrom-Json
           if ($m.schema -ne 1 -or $m.architecture -ne 'x64' -or $m.displayVersion -ne '22H2' -or $m.targetBuild -notmatch '^19045\.[0-9]+$') {throw 'Invalid update baseline'}
-          Get-ChildItem Updates,USB,Optimization,Benchmarks,Signing -Filter *.ps1 -Recurse | ForEach-Object {
+          Get-ChildItem Updates,USB,Optimization,Benchmarks,Signing,Bundle -Filter *.ps1 -Recurse | ForEach-Object {
             $tokens=$null; $errors=$null
             [System.Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$tokens,[ref]$errors) | Out-Null
             if ($errors.Count) {throw ($errors | Out-String)}
@@ -66,4 +66,25 @@ jobs:
         with:
           name: OsamkaOS-v0.1.0-alpha-x64
           path: dist/
+          if-no-files-found: error
+
+      - name: Build single-file installer (unsigned until publisher signs)
+        shell: pwsh
+        run: |
+          & ./Bundle/Pack.ps1 -PackageDirectory dist -GeneratedDirectory bundle-generated
+          $generated=(Resolve-Path bundle-generated).Path
+          cmake -S Bundle -B bundle-build -A x64 "-DGENERATED_DIR=$generated"
+          if ($LASTEXITCODE -ne 0) {throw 'Bundle configuration failed'}
+          cmake --build bundle-build --config Release
+          if ($LASTEXITCODE -ne 0) {throw 'Bundle compilation failed'}
+          New-Item -ItemType Directory single | Out-Null
+          Copy-Item bundle-build/Release/OsamkaOS.exe single/OsamkaOS.exe
+          $file=Get-Item single/OsamkaOS.exe
+          if ($file.Length -gt 21MB) {throw 'Single installer exceeds size limit'}
+          Write-Host "Single installer bytes: $($file.Length)"
+          Write-Host "Single installer SHA-256: $((Get-FileHash $file.FullName -Algorithm SHA256).Hash)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OsamkaOS-single-exe-UNSIGNED
+          path: single/OsamkaOS.exe
           if-no-files-found: error
