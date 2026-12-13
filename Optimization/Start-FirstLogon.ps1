@@ -80,6 +80,48 @@ if (-not $offerOptimization -and -not $Manual) {
     Write-Host 'Automatic first-logon optimization was not selected. To configure manually, use Control or the individual modules.'
     return
 }
+# Run only fixed, installed modules under UAC; no arbitrary script names or commands.
+function InvokeMachineModule([ValidateSet('Install-Chrome.ps1','Manage-BitLocker.ps1')][string]$Module,[string[]]$Arguments) {
+    $ps=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $script=Join-Path $PSScriptRoot $Module
+    $args=@('-NoLogo','-NoProfile','-File',('"{0}"' -f $script))+$Arguments
+    $p=Start-Process -FilePath $ps -ArgumentList $args -Verb RunAs -Wait -PassThru
+    if ($p.ExitCode -ne 0) {throw "Module $Module exit code $($p.ExitCode)."}
+}
+Write-Host 'APPLICATIONS / ENCRYPTION'
+if ((Read-Host 'Review OneDrive removal? Type YES') -ceq 'YES') {
+    Step 'onedrive' {& (Join-Path $PSScriptRoot 'Remove-SupportedApplication.ps1') -Application OneDrive -Apply}
+}
+# Install the alternative browser before offering Edge removal.
+if ((Read-Host 'Install Google Chrome x64 from official signed MSI? Type YES') -ceq 'YES') {
+    Step 'chrome' {
+        Write-Host 'Official source: https://chromeenterprise.google/download/'
+        $msi=(Read-Host 'Full path to downloaded Google Chrome x64 MSI').Trim().Trim('"')
+        if (-not $msi -or $msi.Contains('"') -or $msi -match '[\x00-\x1f]' -or [IO.Path]::GetExtension($msi) -ne '.msi') {throw 'Expected MSI path.'}
+        $file=Get-Item -LiteralPath $msi
+        if ($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) {throw 'Expected regular MSI.'}
+        InvokeMachineModule 'Install-Chrome.ps1' @('-MsiPath',('"{0}"' -f $file.FullName),'-Apply')
+    }
+}
+$chrome=Join-Path $env:ProgramFiles 'Google\Chrome\Application\chrome.exe'
+if (Test-Path -LiteralPath $chrome -PathType Leaf) {
+    if ((Read-Host 'Review supported Microsoft Edge removal? Type YES') -ceq 'YES') {
+        Step 'edge' {& (Join-Path $PSScriptRoot 'Remove-SupportedApplication.ps1') -Application Edge -Apply}
+    }
+} else {Write-Host 'Edge retained: Chrome installation not detected.'}
+if ((Read-Host 'Review BitLocker status? Type YES') -ceq 'YES') {
+    Step 'bitlocker-inventory' {
+        InvokeMachineModule 'Manage-BitLocker.ps1' @('-PauseAfterInventory')
+    }
+    if ((Read-Host 'Request decryption of ONE fixed volume, reducing data-at-rest protection? Type YES') -ceq 'YES') {
+        Step 'bitlocker-decryption' {
+            $letter=(Read-Host 'Selected volume letter, e.g. C:').Trim()
+            if ($letter -notmatch '^[A-Za-z]:$') {throw 'Expected one drive letter.'}
+            InvokeMachineModule 'Manage-BitLocker.ps1' @('-MountPoint',$letter,'-Apply')
+        }
+    }
+}
+Write-Host 'PERFORMANCE'
 $flags=@()
 if ((Read-Host 'Enable automatic pagefile management? Type YES') -ceq 'YES') {$flags+='-SystemManagedPagefile'}
 if ((Read-Host 'Enable memory compression? Type YES') -ceq 'YES') {$flags+='-MemoryCompression'}
@@ -105,7 +147,7 @@ if ($user.Count) {
         & (Join-Path $PSScriptRoot 'Set-UserProfile.ps1') @user -Apply
     }
 }
-Write-Host 'Chrome, OneDrive, Edge and BitLocker remain separate manual tools. No automatic app removal or decryption.'
+Write-Host 'Application removal uses Windows settings; decryption is asynchronous and must be checked separately. No forced removal.'
 Write-Host 'Review the recovery journals in ProgramData and LocalAppData. Restart or sign out when appropriate.'
 Write-Host 'A returned module is not proof of completed optimization; check its own journal for verified settings.'
 Write-Host "Session report: $path"
