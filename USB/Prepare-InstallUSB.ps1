@@ -50,6 +50,12 @@ function Get-SafeUsb([string]$Letter) {
     if (-not $disk.UniqueId) {throw 'USB disk has no stable identifier.'}
     [pscustomobject]@{root=$root;number=$disk.Number;id=$disk.UniqueId;model=$disk.FriendlyName;size=$disk.Size;partition=$part.PartitionNumber}
 }
+function Assert-SameUsb($Target,[string]$Letter) {
+    $p=Get-Partition -DriveLetter $Letter -ErrorAction Stop
+    $d=Get-Disk -Number $p.DiskNumber
+    $v=Get-Volume -DriveLetter $Letter
+    if ($d.UniqueId -ne $Target.id -or $d.Number -ne $Target.number -or $p.PartitionNumber -ne $Target.partition -or $d.BusType -ne 'USB' -or $d.IsBoot -or $d.IsSystem -or $p.IsBoot -or $p.IsSystem -or $d.IsReadOnly -or $d.IsOffline -or $v.FileSystem -ne 'FAT32') {throw 'USB identity or state changed. Aborting.'}
+}
 Get-Disk | Where-Object {$_.BusType -eq 'USB' -and -not $_.IsBoot -and -not $_.IsSystem} | Format-Table Number,FriendlyName,Size,UniqueId
 Get-Volume | Where-Object DriveLetter | Format-Table DriveLetter,FileSystemLabel,FileSystem,SizeRemaining
 if (-not $DriveLetter) {
@@ -92,6 +98,7 @@ try {
     if ($candidate) {$args+=@('/XF','install.wim','install.esd')} elseif ($split) {$args+=@('/XF','install.wim')}
     & "$env:SystemRoot\System32\robocopy.exe" @args
     if ($LASTEXITCODE -ge 8) {throw "Copy failed ($LASTEXITCODE). USB may contain incomplete files."}
+    Assert-SameUsb $target $DriveLetter
     if ($split) {
         & "$env:SystemRoot\System32\dism.exe" '/Split-Image' "/ImageFile:$imagePath" "/SWMFile:$($target.root)sources\install.swm" '/FileSize:3800' '/CheckIntegrity'
         if ($LASTEXITCODE -ne 0) {throw 'WIM split failed.'}
@@ -110,10 +117,21 @@ try {
         $destination=Join-Path $target.root ('sources\'+[IO.Path]::GetFileName($imagePath))
         if ((Get-FileHash -LiteralPath $imagePath -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash) {throw 'Install image copy mismatch.'}
     }
-    $endPart=Get-Partition -DriveLetter $DriveLetter
-    $endDisk=Get-Disk -Number $endPart.DiskNumber
-    if ($endDisk.UniqueId -ne $target.id -or $endDisk.IsBoot -or $endDisk.IsSystem -or $endPart.PartitionNumber -ne $target.partition) {throw 'USB identity changed after copy.'}
+    Assert-SameUsb $target $DriveLetter
     if ($candidate -and (Get-FileHash -LiteralPath $candidate.FullName -Algorithm SHA256).Hash -ne $report.imageSha256) {throw 'Candidate changed during copy.'}
+    Assert-SameUsb $target $DriveLetter
+    $guideSource=Join-Path $PSScriptRoot 'WinPE'
+    $guideTarget=Join-Path $target.root 'OsamkaOS\WinPE'
+    if (Test-Path -LiteralPath (Join-Path $target.root 'OsamkaOS')) {throw 'Unexpected existing OsamkaOS directory on USB.'}
+    foreach ($name in @('Inspect-Disks.cmd','List-Disks.txt','README.txt')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $guideSource $name) -PathType Leaf)) {throw "Missing WinPE helper: $name"}
+    }
+    New-Item -ItemType Directory -Path $guideTarget -Force | Out-Null
+    foreach ($name in @('Inspect-Disks.cmd','List-Disks.txt','README.txt')) {
+        Assert-SameUsb $target $DriveLetter
+        Copy-Item -LiteralPath (Join-Path $guideSource $name) -Destination (Join-Path $guideTarget $name)
+    }
+    Assert-SameUsb $target $DriveLetter
     Set-Volume -DriveLetter $DriveLetter -NewFileSystemLabel 'ESD-USB' -ErrorAction Stop
     if ($candidate) {
         $outputImages=@(Get-ChildItem -LiteralPath (Join-Path $target.root 'sources') -File | Where-Object {$_.Name -match '^install(\d+)?\.(wim|esd|swm)$'})
@@ -127,6 +145,7 @@ try {
             bootVerified=$false
             finalBuildVerified=$false
         }
+        Assert-SameUsb $target $DriveLetter
         $receipt | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $target.root 'OSAMKA-USB-REPORT.json') -Encoding UTF8
         Write-Host 'Experimental candidate copied to ESD-USB. Split hashes are a receipt, not proof of bootability. No first-logon optimization configured.'
     } else {
