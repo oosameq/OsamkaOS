@@ -110,7 +110,11 @@ if ($Restore) {
         switch ($entry.name) {
             'pagefile' {
                 if ($entry.before.automatic -isnot [bool] -or $entry.before.exists -isnot [bool] -or $entry.after.automatic -isnot [bool] -or -not $entry.after.automatic) {throw 'Invalid pagefile report.'}
-                if (-not $entry.before.automatic) {foreach ($v in @($entry.before.values)) {if ($v -isnot [string] -or $v -notmatch '^[A-Za-z]:\\pagefile\.sys\s+\d+\s+\d+
+                if (-not $entry.before.automatic) {
+                    foreach ($v in @($entry.before.values)) {
+                        if ($v -isnot [string] -or $v -notmatch '^[A-Za-z]:\\pagefile\.sys\s+\d+\s+\d+$') {throw 'Unsupported custom pagefile entry; restore manually.'}
+                    }
+                }
             }
             'compression' {if ($entry.before -isnot [bool] -or $entry.after -ne $true) {throw 'Invalid compression report.'}}
             'scheduling' {if ($entry.before.exists -isnot [bool] -or $entry.before.value -isnot [int] -or $entry.after.value -ne 38 -or -not $entry.after.exists) {throw 'Invalid scheduling report.'}}
@@ -158,7 +162,11 @@ if (-not $names.Count) {throw 'Select at least one performance option.'}
 $changes=@(foreach ($name in $names) {
     $before=Snapshot $name
     if ($name -eq 'pagefile' -and -not $before.automatic) {
-        foreach ($v in @($before.values)) {if ($v -isnot [string] -or $v -notmatch '^[A-Za-z]:\\pagefile\.sys\s+\d+\s+\d+@{name=$name;before=$before;after=$null;status='planned';error=$null}
+        foreach ($v in @($before.values)) {
+            if ($v -isnot [string] -or $v -notmatch '^[A-Za-z]:\\pagefile\.sys\s+\d+\s+\d+$') {throw 'Unsupported custom pagefile layout; no settings changed.'}
+        }
+    }
+    [pscustomobject]@{name=$name;before=$before;after=$null;status='planned';error=$null}
 })
 $changes | Select-Object name,before | Format-Table -AutoSize | Out-Host
 if ($UltimatePerformance) {Write-Warning 'Ultimate Performance may increase heat and power consumption; no FPS gain is guaranteed.'}
