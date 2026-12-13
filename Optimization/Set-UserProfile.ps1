@@ -17,7 +17,19 @@ if ($sid -in @('S-1-5-18','S-1-5-19','S-1-5-20')) {throw 'Run in the intended in
 $machine=[string](Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Cryptography').MachineGuid
 # Explicit DWORD settings only. No services, security tools, tasks or system processes are disabled.
 $definitions=@(
-    [pscustomobject]@{id='visual-profile';group='visual';path='Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects';name='VisualFXSetting';value=2},
+    [pscustomobject]@{id='visual-profile';group='visual';path='Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects';name='VisualFXSetting';value=3},
+    [pscustomobject]@{id='font-smoothing';group='visual';spiGet=0x004A;spiSet=0x004B;value=1},
+    [pscustomobject]@{id='menu-animation';group='visual';spiGet=0x1002;spiSet=0x1003;value=0},
+    [pscustomobject]@{id='combo-animation';group='visual';spiGet=0x1004;spiSet=0x1005;value=0},
+    [pscustomobject]@{id='listbox-smooth-scroll';group='visual';spiGet=0x1006;spiSet=0x1007;value=0},
+    [pscustomobject]@{id='menu-fade';group='visual';spiGet=0x1012;spiSet=0x1013;value=0},
+    [pscustomobject]@{id='selection-fade';group='visual';spiGet=0x1014;spiSet=0x1015;value=0},
+    [pscustomobject]@{id='tooltip-animation';group='visual';spiGet=0x1016;spiSet=0x1017;value=0},
+    [pscustomobject]@{id='tooltip-fade';group='visual';spiGet=0x1018;spiSet=0x1019;value=0},
+    [pscustomobject]@{id='cursor-shadow';group='visual';spiGet=0x101A;spiSet=0x101B;value=0},
+    [pscustomobject]@{id='drop-shadow';group='visual';spiGet=0x1024;spiSet=0x1025;value=0},
+    [pscustomobject]@{id='client-animation';group='visual';spiGet=0x1042;spiSet=0x1043;value=0},
+    [pscustomobject]@{id='window-animation';group='visual';animation=$true;value=0},
     [pscustomobject]@{id='taskbar-animation';group='visual';path='Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced';name='TaskbarAnimations';value=0},
     [pscustomobject]@{id='peek';group='visual';path='Software\Microsoft\Windows\DWM';name='EnableAeroPeek';value=0},
     [pscustomobject]@{id='transparency';group='visual';path='Software\Microsoft\Windows\CurrentVersion\Themes\Personalize';name='EnableTransparency';value=0},
@@ -32,7 +44,40 @@ $definitions=@(
     [pscustomobject]@{id='suggestions';group='privacy';path='Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager';name='SystemPaneSuggestionsEnabled';value=0},
     [pscustomobject]@{id='silent-app-install';group='privacy';path='Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager';name='SilentInstalledAppsEnabled';value=0}
 )
+# Windows SystemParametersInfo: query the live user session, persist only
+# explicitly selected flags and broadcast changes. No background process.
+function InitializeVisualApi {
+    if ('OsamkaVisualApi' -as [type]) {return}
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class OsamkaVisualApi {
+    [StructLayout(LayoutKind.Sequential)]
+    public struct AnimationInfo { public uint cbSize; public int iMinAnimate; }
+    [DllImport("user32.dll", EntryPoint="SystemParametersInfoW", SetLastError=true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool Read(uint action, uint param, out int value, uint flags);
+    [DllImport("user32.dll", EntryPoint="SystemParametersInfoW", SetLastError=true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool Write(uint action, uint param, IntPtr value, uint flags);
+    [DllImport("user32.dll", EntryPoint="SystemParametersInfoW", SetLastError=true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool Animation(uint action, uint param, ref AnimationInfo value, uint flags);
+}
+'@
+}
 function ReadValue($D) {
+    if ($D.spiGet -or $D.animation) {
+        InitializeVisualApi
+        $v=0
+        if ($D.animation) {
+            $a=New-Object 'OsamkaVisualApi+AnimationInfo'
+            $a.cbSize=8
+            if (-not [OsamkaVisualApi]::Animation(0x0048,8,[ref]$a,0)) {throw 'Cannot read window animation setting.'}
+            $v=$a.iMinAnimate
+        } elseif (-not [OsamkaVisualApi]::Read($D.spiGet,0,[ref]$v,0)) {throw "Cannot read visual setting: $($D.id)"}
+        return [pscustomobject]@{exists=$true;value=[int]($v -ne 0)}
+    }
     $k=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($D.path)
     if (-not $k) {return [pscustomobject]@{exists=$false;value=0}}
     try {
@@ -42,6 +87,21 @@ function ReadValue($D) {
     } finally {$k.Dispose()}
 }
 function WriteValue($D,$State) {
+    if ($D.spiSet -or $D.animation) {
+        InitializeVisualApi
+        if (-not $State.exists -or $State.value -notin @(0,1)) {throw 'Invalid native visual state.'}
+        $v=[int]$State.value
+        if ($D.animation) {
+            $a=New-Object 'OsamkaVisualApi+AnimationInfo'
+            $a.cbSize=8;$a.iMinAnimate=$v
+            if (-not [OsamkaVisualApi]::Animation(0x0049,8,[ref]$a,3)) {throw 'Cannot change window animation setting.'}
+        } elseif ($D.id -eq 'font-smoothing') {
+            if (-not [OsamkaVisualApi]::Write($D.spiSet,$v,[IntPtr]::Zero,3)) {throw 'Cannot change font smoothing.'}
+        } else {
+            if (-not [OsamkaVisualApi]::Write($D.spiSet,0,[IntPtr]$v,3)) {throw "Cannot change visual setting: $($D.id)"}
+        }
+        return
+    }
     if ($State.exists) {
         $k=[Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($D.path)
         try {$k.SetValue($D.name,[int]$State.value,[Microsoft.Win32.RegistryValueKind]::DWord)} finally {$k.Dispose()}
@@ -70,7 +130,7 @@ if ($Restore) {
         $d=@($definitions | Where-Object id -eq $entry.id)
         if ($d.Count -ne 1 -or $seen.ContainsKey([string]$entry.id)) {throw 'Unexpected or duplicate entry.'}
         $seen[[string]$entry.id]=$true
-        if ($entry.before.exists -isnot [bool] -or $entry.before.value -isnot [int] -or $entry.target.exists -ne $true -or $entry.target.value -ne $d[0].value) {throw 'Invalid entry state.'}
+        if ($entry.before.exists -isnot [bool] -or $entry.before.value -isnot [int] -or $entry.target.exists -ne $true -or ($entry.target.value -ne $d[0].value -and -not ($entry.id -eq 'visual-profile' -and $entry.target.value -eq 2))) {throw 'Invalid entry state.'}
     }
     $journal.changes | Format-Table id,status,before,target | Out-Host
     if (-not $Apply) {Write-Host 'Restore preview only.';return}
@@ -101,7 +161,7 @@ $changes=@(foreach ($d in ($definitions | Where-Object group -in $groups)) {
     [pscustomobject]@{id=$d.id;before=(ReadValue $d);target=[pscustomobject]@{exists=$true;value=$d.value};status='planned';error=$null}
 })
 $changes | Format-Table id,before,target | Out-Host
-if ($VisualPerformance) {Write-Host 'Visual profile applies selected registry preferences only. Use Windows Performance Options to finish visual settings and keep Smooth edges of screen fonts enabled.'}
+if ($VisualPerformance) {Write-Host 'Custom visual profile: selected effects reduced, font smoothing enabled. No blanket disabling of Windows UI effects.'}
 if ($LimitBackgroundApps) {Write-Warning 'This user preference may affect background notifications and Store apps; Win32 background processes are not disabled.'}
 if (-not $Apply) {Write-Host 'Preview only.';return}
 if (-not $PSCmdlet.ShouldProcess($sid,'Apply selected current-user preferences')) {return}
@@ -129,4 +189,4 @@ foreach ($entry in $changes) {
     SaveJournal
 }
 $changes | Format-Table id,status | Out-Host
-Write-Host 'Registry preferences verified; effective runtime behavior depends on Windows policies. Sign out and back in.'
+Write-Host 'Selected registry and native visual settings verified; sign out and back in if needed.'
