@@ -50,7 +50,7 @@ DWORD deploymentExit=STILL_ACTIVE;
 bool deploymentAttempted=false;
 bool deploymentComplete=false;
 const wchar_t* titles[]={L"Witaj w OsamkaOS",L"Wybierz system",L"Konto lokalne",L"Optymalizacja",L"Weryfikacja",L"Control i personalizacja",L"Zakończenie"};
-const wchar_t* descriptions[]={L"Windows 10 22H2 | x64 | Gaming Edition\nWydajność. Minimalizm. Kontrola.",L"Wybierz oryginalny obraz ISO, edycję i aktualizacje.\nOpcja USB przygotuje pusty pendrive FAT32.",L"Podaj preferowaną nazwę konta lokalnego.\nNazwa zostanie przekazana do konfiguratora po OOBE. Hasło nie jest zapisywane.",L"Wybierz modyfikacje obrazu i konfigurator pierwszego logowania.\nRAM, CPU, zasilanie i prywatność skonfigurujesz po instalacji.",L"Stan budowania obrazu oraz przygotowania nośnika.",L"OsamkaOS Control: raporty, przywracanie i personalizacja.\nModuły Chrome, OneDrive, Edge i BitLocker są dostępne po instalacji.",L"Przygotowanie obrazu to nie zakończenie instalacji Windows.\nUruchom Windows Setup z nośnika, a następnie przejdź przez OOBE."};
+const wchar_t* descriptions[]={L"Windows 10 22H2 | x64 | Gaming Edition\nWydajność. Minimalizm. Kontrola.",L"Wybierz oryginalny obraz ISO, edycję i aktualizacje.\nOpcja USB przygotuje pusty pendrive FAT32.",L"Podaj preferowaną nazwę konta lokalnego.\nNazwa zostanie przekazana do konfiguratora po OOBE. Hasło nie jest zapisywane.",L"Wybierz modyfikacje obrazu i konfigurator pierwszego logowania.\nRAM, CPU, zasilanie i prywatność skonfigurujesz po instalacji.",L"Stan budowania obrazu oraz przygotowania nośnika.",L"OsamkaOS Control: raporty, przywracanie i personalizacja.\nChrome, OneDrive, Edge, BitLocker oraz profil wydajności są dostępne w konfiguratorze po instalacji.",L"Przygotowanie zakończone. Oryginalny ISO zachowano.\nPoniżej podsumowanie i dalsze kroki."};
 void releaseTarget(){renderBitmap.Reset();renderBrush.Reset();renderTarget.Reset();}
 void releaseRenderer(){releaseTarget();imageSource.Reset();textSmall.Reset();textHeadline.Reset();textNormal.Reset();writeFactory.Reset();d2dFactory.Reset();}
 void initializeRenderer(){
@@ -302,7 +302,10 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
    std::wstring state=deploymentProcess?L"Trwa przygotowanie. Szczegóły w oknie PowerShell.":deploymentComplete?L"Proces zakończony poprawnie. Rozruch i instalacja pozostają niezweryfikowane.":deploymentAttempted?L"Proces przerwany lub zakończony błędem. Kod: "+std::to_wstring(deploymentExit)+L". Wróć i sprawdź raporty.":L"Nie rozpoczęto budowania.";
    drawText({x,r.bottom/2,r.right-48,r.bottom-90},state.c_str(),font,accent);
   }
-  if(page==6){auto plan=std::wstring(L"Edycja: ")+(pro?L"Pro":L"Home")+L" | Aktualizacje: "+(updates?L"tak":L"nie")+L" | USB: "+(usb?L"tak":L"nie");drawText({x,r.bottom/2,r.right-48,r.bottom-90},plan.c_str(),font,accent);}
+  if(page==6){
+   auto plan=std::wstring(L"Windows 10 22H2 ")+(pro?L"Pro":L"Home")+L" x64\nKonto docelowe: "+username+L"\nAktualizacje: "+(updates?L"przekazano do integracji":L"bez integracji")+L"\n"+(usb?L"ESD-USB przygotowany. Uruchom komputer z USB w trybie UEFI.":L"Obraz WIM przygotowany. Utwórz nośnik przed instalacją.")+L"\nPo instalacji: konto, optymalizacja i Control.\nRozruch i końcowy stan Windows wymagają potwierdzenia.";
+   drawText({x,r.bottom/2,r.right-48,r.bottom-90},plan.c_str(),smallFont,accent);
+  }
 
   };
   bool drawn=false;
