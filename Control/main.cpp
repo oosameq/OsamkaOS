@@ -205,7 +205,7 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
   wallpaperButton=child(w,L"BUTTON",L"Tapeta",WS_TABSTOP|BS_OWNERDRAW,wallpaperId);
   themeButton=child(w,L"BUTTON",L"Motyw",WS_TABSTOP|BS_OWNERDRAW,themeId);
   visualButton=child(w,L"BUTTON",L"Efekty wizualne",WS_TABSTOP|BS_OWNERDRAW,visualId);
-  updatesButton=child(w,L"BUTTON",L"Wydania projektu",WS_TABSTOP|BS_OWNERDRAW,updatesId);
+  updatesButton=child(w,L"BUTTON",L"Aktualizacja",WS_TABSTOP|BS_OWNERDRAW,updatesId);
   diagnosticButton=child(w,L"BUTTON",L"Diagnostyka",WS_TABSTOP|BS_OWNERDRAW,diagnosticId);
   if(!heading||!diagnosticButton||!statusBox||!listBox||!detailBox||!refreshButton||!restoreButton||!configureButton||!wallpaperButton||!themeButton||!visualButton||!updatesButton)return -1;
   SendMessageW(detailBox,EM_SETLIMITTEXT,1024*1024,0);layout(w);refresh();return 0;
@@ -237,7 +237,11 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
    case wallpaperId:launch(w,L"open",L"ms-settings:personalization-background");return 0;
    case themeId:launch(w,L"open",L"ms-settings:themes");return 0;
    case visualId:launch(w,L"open",(windowsDir/L"System32"/L"SystemPropertiesPerformance.exe").wstring());return 0;
-   case updatesId:launch(w,L"open",L"https://github.com/oosameq/OsamkaOS/releases");return 0;
+   case updatesId:
+    {int action=MessageBoxW(w,L"Tak: sprawdź i przygotuj pobraną paczkę.\nNie: otwórz kompilacje projektu.\nAnuluj: wróć.",L"OsamkaOS / Aktualizacja",MB_YESNOCANCEL|MB_ICONQUESTION);
+     if(action==IDYES)runScript(w,L"Install-OsamkaUpdate.ps1",false,L" -Apply");
+     else if(action==IDNO)launch(w,L"open",L"https://github.com/oosameq/OsamkaOS/actions");
+     return 0;}
    }
   }break;
  case WM_DESTROY:KillTimer(w,cpuTimer);DeleteObject(headingFont);DeleteObject(font);DeleteObject(bg);PostQuitMessage(0);return 0;
