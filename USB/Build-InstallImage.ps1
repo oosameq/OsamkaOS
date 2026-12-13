@@ -99,6 +99,14 @@ try {
             Copy-Item -LiteralPath $file.FullName -Destination $dest
             if ((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash) {throw "First-logon payload mismatch: $name"}
         }
+        $control=Join-Path (Split-Path $PSScriptRoot -Parent) 'OsamkaOSControl.exe'
+        if (Test-Path -LiteralPath $control -PathType Leaf) {
+            $file=Get-Item -LiteralPath $control
+            if (($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $file.Length -le 0 -or $file.Length -gt 1MB) {throw 'Invalid Control executable.'}
+            $dest=Join-Path $payload 'OsamkaOSControl.exe'
+            Copy-Item -LiteralPath $file.FullName -Destination $dest
+            if ((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash) {throw 'Control executable copy mismatch.'}
+        } else {Write-Warning 'Control executable absent; use the complete compiled package.'}
     }
     $hive='OsamkaBuild_'+$id
     & "$env:SystemRoot\System32\reg.exe" load "HKLM\$hive" (Join-Path $mount 'Windows\System32\config\SOFTWARE') | Out-Null
