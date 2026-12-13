@@ -4,6 +4,7 @@ param(
     [string]$PackageDirectory,
     [ValidatePattern('^[0-9a-fA-F]{64}$')][string]$ManifestSha256,
     [string]$OutputDirectory,
+    [ValidatePattern('^[0-9A-Fa-f]{40}$')][string]$PublisherThumbprint,
     [switch]$Apply
 )
 $ErrorActionPreference='Stop'
@@ -40,6 +41,18 @@ try {$digest=[BitConverter]::ToString($sha.ComputeHash($raw)).Replace('-','')} f
 if ($digest -ne $ManifestSha256) {throw 'Manifest hash mismatch.'}
 $m=[Text.Encoding]::UTF8.GetString($raw).TrimStart([char]0xFEFF) | ConvertFrom-Json
 if ($m.schema -ne 1 -or $m.product -ne 'OsamkaOS' -or $m.architecture -ne 'x64' -or $m.version -notmatch '^\d{1,4}\.\d{1,4}\.\d{1,4}(-alpha\.\d{1,10})?$' -or $m.commit -notmatch '^[a-f0-9]{40}$') {throw 'Invalid release manifest.'}
+if ($m.publisherThumbprint) {
+    if (-not $PublisherThumbprint) {$PublisherThumbprint=(Read-Host 'Trusted publisher certificate thumbprint from independent source').Trim()}
+    if ($PublisherThumbprint -notmatch '^[0-9A-Fa-f]{40}$' -or $m.publisherThumbprint -ne $PublisherThumbprint) {throw 'Publisher pin mismatch.'}
+}
+$verifyPublisher=[bool]$PublisherThumbprint
+if ($verifyPublisher -and $m.publisherThumbprint -ne $PublisherThumbprint) {throw 'Expected signed release from pinned publisher.'}
+function CheckPublisher($File) {
+    if ($verifyPublisher -and [IO.Path]::GetExtension($File) -in @('.exe','.ps1')) {
+        $sig=Get-AuthenticodeSignature -LiteralPath $File
+        if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Thumbprint -ne $PublisherThumbprint -or -not $sig.TimeStamperCertificate) {throw "Invalid publisher signature: $File"}
+    }
+}
 $entries=@($m.files)
 if ($entries.Count -lt 2 -or $entries.Count -gt 200) {throw 'Invalid file count.'}
 $seen=@{}
@@ -54,12 +67,13 @@ foreach ($e in $entries) {
     if ($e.bytes -isnot [ValueType] -or $e.bytes -le 0 -or $e.bytes -gt 4MB -or $e.sha256 -notmatch '^[a-fA-F0-9]{64}$') {throw 'Invalid file metadata.'}
     $f=RegularFile (Join-Path $source ($rel.Replace('/','\')))
     if ($f.Length -ne $e.bytes -or (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash -ne $e.sha256) {throw "File integrity mismatch: $rel"}
+    CheckPublisher $f.FullName
     $total+=$f.Length
 }
 if (-not $seen.ContainsKey('OsamkaOS.exe') -or -not $seen.ContainsKey('OsamkaOSControl.exe') -or -not $seen.ContainsKey('Optimization/Start-FirstLogon.ps1') -or $total -gt 20MB) {throw 'Incomplete or oversized release.'}
 $dest=Join-Path $parent ('OsamkaOS-'+$m.version+'-'+[Guid]::NewGuid().ToString('N'))
-[pscustomobject]@{version=$m.version;commit=$m.commit;fileCount=$entries.Count;bytes=$total;destination=$dest;publisherSignatureVerified=$false} | Format-List | Out-Host
-Write-Warning 'SHA-256 verifies consistency with your trusted reference, not publisher identity. This alpha is unsigned. Do not use a digest supplied solely by an untrusted package.'
+[pscustomobject]@{version=$m.version;commit=$m.commit;fileCount=$entries.Count;bytes=$total;destination=$dest;publisherSignatureVerified=$verifyPublisher} | Format-List | Out-Host
+if (-not $verifyPublisher) {Write-Warning 'Unsigned Alpha: SHA-256 verifies consistency, not publisher identity. Use an independently trusted manifest digest.'}
 if (-not $Apply) {Write-Host 'Preview only. No files copied.';return}
 if (-not $PSCmdlet.ShouldProcess($dest,'Stage new portable OsamkaOS release')) {return}
 if ((Read-Host 'Type STAGE to copy verified release without launching it') -cne 'STAGE') {throw 'Cancelled.'}
@@ -73,6 +87,7 @@ try {
         $f=RegularFile (Join-Path $source $rel)
         Copy-Item -LiteralPath $f.FullName -Destination $target
         if ((Get-Item -LiteralPath $target).Length -ne $e.bytes -or (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -ne $e.sha256) {throw "Staged file mismatch: $rel"}
+        CheckPublisher $target
     }
     Copy-Item -LiteralPath $manifest.FullName -Destination (Join-Path $staging 'RELEASE-MANIFEST.json')
     if ((Get-FileHash -LiteralPath (Join-Path $staging 'RELEASE-MANIFEST.json') -Algorithm SHA256).Hash -ne $ManifestSha256) {throw 'Staged manifest mismatch.'}
