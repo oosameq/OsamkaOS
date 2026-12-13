@@ -28,4 +28,4 @@ See [installer instructions](Docs/INSTALLER.md) for workflow, limitations and ro
 
 ## License
 
-Project licensing is pending the owner's selection. Public repository visibility by itself is not an open-source license.
+Original OsamkaOS code is licensed under [MIT](LICENSE). Third-party notices remain applicable (see [WinUtil license](Optimization/WinUtil-LICENSE.txt)). The license does not grant rights to Microsoft Windows, Google Chrome, O&O software, Counter-Strike artwork, or other separately obtained third-party material. No proprietary ISO, browser MSI or O&O executable is distributed.
