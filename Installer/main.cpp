@@ -101,7 +101,7 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
   browseButton=child(w,L"BUTTON",L"Wybierz ISO...",BS_PUSHBUTTON,browseId);
   usbButton=child(w,L"BUTTON",L"Instalacja przez USB",BS_AUTOCHECKBOX,usbId);
   usbHelpButton=child(w,L"BUTTON",L"Zasady USB / dyski",BS_PUSHBUTTON,usbHelpId);
-  downloadButton=child(w,L"BUTTON",L"Pobierz KB5143583",BS_PUSHBUTTON,downloadId);
+  downloadButton=child(w,L"BUTTON",L"Pobierz pakiety",BS_PUSHBUTTON,downloadId);
   netButton=child(w,L"BUTTON",L"Pakiety .NET",BS_PUSHBUTTON,netId);
   if(!isoBox||!browseButton||!usbButton||!usbHelpButton||!downloadButton||!netButton)return -1;
   if(!nextButton||!backButton||!closeButton||!homeButton||!proButton||!updateButton||!userBox||!infoButton)return -1;
