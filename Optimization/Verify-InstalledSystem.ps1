@@ -1,0 +1,32 @@
+#Requires -Version 5.1
+[CmdletBinding()]
+param([string]$ExpectedAccount)
+$ErrorActionPreference='Stop'
+# Read-only post-install verification on the actual installed system.
+if (Test-Path 'HKLM:\SYSTEM\CurrentControlSet\Control\MiniNT') {throw 'Run on installed Windows, not WinPE.'}
+$os=Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+$sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$edition=if ($os.EditionID -in @('Core','Professional')) {$os.EditionID} else {'other'}
+$checks=@()
+$checks+=[pscustomobject]@{name='windows-22h2';status=if ($os.CurrentBuildNumber -eq '19045' -and $os.DisplayVersion -eq '22H2' -and [Environment]::Is64BitOperatingSystem -and $edition -ne 'other') {'verified'} else {'mismatch'};detail="$($os.EditionID) $($os.CurrentBuildNumber).$($os.UBR)"}
+if ($ExpectedAccount) {
+    try {
+        $u=Get-LocalUser -SID $sid -ErrorAction Stop
+        $checks+=[pscustomobject]@{name='local-account';status=if ($u.Name -eq $ExpectedAccount -and $u.Enabled) {'verified'} else {'mismatch'};detail='Current account compared with selected account'}
+    } catch {$checks+=[pscustomobject]@{name='local-account';status='not-verified';detail='Local account query unavailable'}}
+}
+foreach ($name in @('OsamkaOSControl.exe','Start-FirstLogon.ps1','Set-PerformanceProfile.ps1','Set-UserProfile.ps1')) {
+    $file=Join-Path $PSScriptRoot $name
+    $exists=Test-Path -LiteralPath $file -PathType Leaf
+    $checks+=[pscustomobject]@{name=$name;status=if ($exists) {'present'} else {'missing'};detail=if ($exists) {(Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash} else {$null}}
+}
+$checks+=[pscustomobject]@{name='chrome';status=if (Test-Path -LiteralPath (Join-Path $env:ProgramFiles 'Google\Chrome\Application\chrome.exe') -PathType Leaf) {'present'} else {'not-detected'};detail='File presence only'}
+$checks+=[pscustomobject]@{name='boot';status='installed-session-observed';detail='This script ran in an installed Windows session; USB boot path not established'}
+$report=[pscustomobject]@{schema=1;operation='installed-system-verification';createdUtc=[DateTime]::UtcNow.ToString('o');checks=$checks;fullInstallationVerified=$false}
+$dir=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) ('OsamkaOS-verify-'+[Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $dir | Out-Null
+$path=Join-Path $dir 'INSTALL-VERIFICATION.json'
+$report | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $path -Encoding UTF8
+$checks | Format-Table -AutoSize | Out-Host
+Write-Host "Verification receipt: $path"
+Write-Host 'This records observed facts, not full setup, rollback, boot media or gaming compatibility.'
