@@ -5,7 +5,8 @@ param(
     [Parameter(Mandatory=$true)][string]$SourceIso,
     [ValidatePattern('^[A-Za-z]$')][string]$DriveLetter,
     [string]$BuildReport,
-    [switch]$Apply
+    [switch]$Apply,
+    [switch]$PassThru
 )
 $ErrorActionPreference='Stop'
 # Stock media or an explicitly selected, locally built candidate WIM. No optimization deployment yet.
@@ -152,6 +153,7 @@ try {
         Write-Host 'Original Windows installation files copied to USB. UEFI boot and installation must still be tested. No OsamkaOS optimization or update integration performed.'
     }
     Write-Host 'Restart manually, boot from USB, and select the intended internal target disk in Windows Setup. Never delete partitions on unrelated disks.'
+    if ($PassThru) {[pscustomobject]@{completed=$true;target=$target.root;candidate=[bool]$candidate;bootVerified=$false}}
 } finally {
     if ($attached) {Dismount-DiskImage -ImagePath $iso.FullName -ErrorAction Continue | Out-Null}
 }
