@@ -19,3 +19,11 @@ The installer loads an optional local `Assets/cs16-background.jpg` beside `Osamk
 ## Read-only ISO inspection
 
 The new Sprawdz ISO button opens USB/Inspect-ISO.ps1 with the selected Home or Pro edition and UAC. It validates the local source size (6032025600 bytes) and pinned SHA-256, computes legacy SHA-1, mounts the ISO read-only, verifies boot files, and enumerates image indexes using DISM metadata. Exact edition IDs Core and Professional with x64 architecture are supported; N and other variants are not automatically substituted. The JSON inventory is printed in the console, not persisted as a trusted plan. The ISO is dismounted in finally; no image servicing or partition changes are made. The installer does not yet consume inspection results automatically; the button is a manual diagnostic, not an installation gate. Full offline registry verification and image servicing remain pending. Run on a Windows machine with DISM and local source media.
+
+## Isolated WIM builder
+
+USB/Build-InstallImage.ps1 creates a new, uniquely named work directory inside an existing local NTFS directory with at least 30 GiB free. It refuses an unrecognized ISO and verifies source SHA-256 before and after the build. Default is preview only; -Apply and confirmation are required. Example from an elevated Windows PowerShell console:
+
+    .\USB\Build-InstallImage.ps1 -SourceIso 'D:\Win10_22H2_Polish_x64v1.iso' -Edition Pro -OutputDirectory 'D:\OsamkaWork' -Apply
+
+Optional updates require -PackagePlan pointing to a trusted local servicing plan with independently verified hashes and -ConfirmEsuEntitlement. The download report is not a trusted package plan. No ESU bypass. The builder exports only the chosen edition to index 1, mounts the candidate WIM, verifies offline registry build/edition, optionally invokes the servicing module, inventories packages, commits the mount and writes BUILD-REPORT.json with output SHA-256. Failed runs preserve logs and attempt to discard only their own mount. Treat a directory without a successful build report as incomplete. This is not a bootable ISO/USB, not a fully verified patched image, and not yet connected to the native UI. No actual OS image build has been tested by CI; CI checks syntax.
