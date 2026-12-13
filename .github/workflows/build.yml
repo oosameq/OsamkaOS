@@ -15,7 +15,7 @@ jobs:
         run: |
           $m=Get-Content Updates/windows10-22h2-x64.json -Raw | ConvertFrom-Json
           if ($m.schema -ne 1 -or $m.architecture -ne 'x64' -or $m.displayVersion -ne '22H2' -or $m.targetBuild -notmatch '^19045\.[0-9]+$') {throw 'Invalid update baseline'}
-          Get-ChildItem Updates,USB,Optimization -Filter *.ps1 -Recurse | ForEach-Object {
+          Get-ChildItem Updates,USB,Optimization,Benchmarks -Filter *.ps1 -Recurse | ForEach-Object {
             $tokens=$null; $errors=$null
             [System.Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$tokens,[ref]$errors) | Out-Null
             if ($errors.Count) {throw ($errors | Out-String)}
@@ -33,6 +33,7 @@ jobs:
           Copy-Item Updates/*.json,Updates/*.ps1 dist/Updates
           Copy-Item USB dist/USB -Recurse
           Copy-Item Optimization dist/Optimization -Recurse
+          Copy-Item Benchmarks dist/Benchmarks -Recurse
           Copy-Item Docs/INSTALLER.md dist/README.md
           New-Item -ItemType Directory dist/Assets | Out-Null
           Copy-Item Assets/README.txt dist/Assets/README.txt
@@ -51,6 +52,16 @@ jobs:
           (Get-FileHash $control.FullName -Algorithm SHA256).Hash | Set-Content dist/CONTROL-SHA256.txt
           (Get-FileHash $exe.FullName -Algorithm SHA256).Hash | Set-Content dist/SHA256.txt
           (Get-FileHash $exe.FullName -Algorithm SHA1).Hash | Set-Content dist/SHA1.txt
+          $root=(Resolve-Path dist).Path
+          $files=@(Get-ChildItem -LiteralPath $root -File -Recurse | Sort-Object FullName | ForEach-Object {
+            [ordered]@{path=$_.FullName.Substring($root.Length+1).Replace('\','/');bytes=$_.Length;sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()}
+          })
+          $release=[ordered]@{schema=1;product='OsamkaOS';architecture='x64';version="0.1.0-alpha.$env:GITHUB_RUN_NUMBER";commit=$env:GITHUB_SHA;files=$files}
+          $release | ConvertTo-Json -Depth 6 | Set-Content dist/RELEASE-MANIFEST.json -Encoding utf8
+          $digest=(Get-FileHash dist/RELEASE-MANIFEST.json -Algorithm SHA256).Hash
+          Write-Host "Release manifest SHA-256: $digest"
+          $digest | Set-Content dist/RELEASE-MANIFEST-SHA256.txt
+          if ((Get-ChildItem dist -File -Recurse | Measure-Object Length -Sum).Sum -gt 20MB) {throw 'Release exceeds 20 MiB'}
       - uses: actions/upload-artifact@v4
         with:
           name: OsamkaOS-v0.1.0-alpha-x64
