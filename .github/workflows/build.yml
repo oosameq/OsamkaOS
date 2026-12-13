@@ -10,12 +10,22 @@ jobs:
       - uses: actions/checkout@v4
       - run: cmake -S . -B build -A x64
       - run: cmake --build build --config Release
+      - name: Validate update manifest and servicing script
+        shell: pwsh
+        run: |
+          $m=Get-Content Updates/windows10-22h2-x64.json -Raw | ConvertFrom-Json
+          if ($m.schema -ne 1 -or $m.architecture -ne 'x64' -or $m.displayVersion -ne '22H2' -or $m.targetBuild -notmatch '^19045\.[0-9]+$') {throw 'Invalid update baseline'}
+          $tokens=$null; $errors=$null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path Updates/Apply-OfflineUpdates.ps1).Path,[ref]$tokens,[ref]$errors) | Out-Null
+          if ($errors.Count) {throw ($errors | Out-String)}
+          Write-Host "Validated manifest and servicing syntax: $($m.targetBuild); no image modified"
       - name: Package
         shell: pwsh
         run: |
           New-Item -ItemType Directory dist | Out-Null
           Copy-Item build/Release/OsamkaOS.exe dist
-          Copy-Item Updates/windows10-22h2-x64.json dist
+          New-Item -ItemType Directory dist/Updates | Out-Null
+          Copy-Item Updates/*.json,Updates/*.ps1 dist/Updates
           $exe=Get-Item dist/OsamkaOS.exe
           if ($exe.Length -gt 1MB) {throw 'Installer exceeds 1 MiB'}
           Write-Host "Installer bytes: $($exe.Length)"
