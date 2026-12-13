@@ -7,18 +7,54 @@
 #include <string>
 #include <array>
 #include <algorithm>
+#include <gdiplus.h>
+#include <memory>
+#pragma comment(lib, "gdiplus.lib")
 namespace {
 constexpr COLORREF bg=RGB(9,11,25),fg=RGB(237,242,255),accent=RGB(57,198,255);
 constexpr int nextId=101,backId=102,closeId=103,homeId=104,proId=105,updateId=106,userId=107,infoId=108,isoId=109,browseId=110,usbId=111,downloadId=112,usbHelpId=113,netId=114;
 HWND nextButton,backButton,closeButton,homeButton,proButton,updateButton,userBox,infoButton,isoBox,browseButton,usbButton,downloadButton,usbHelpButton,netButton;
 HFONT font,headline,smallFont;
 HBRUSH brush;
+std::unique_ptr<Gdiplus::Image> background;
+ULONG_PTR gdipToken=0;
+constexpr UINT_PTR transitionTimer=17;
+ULONGLONG transitionStart=0;
+
 int page=0;
 bool pro=false,updates=true;
 std::wstring username,isoPath;
 bool usb=false;
 const wchar_t* titles[]={L"Witaj w OsamkaOS",L"Wybierz system",L"Konto lokalne",L"Optymalizacja",L"Weryfikacja",L"Control i personalizacja",L"Zakończenie"};
 const wchar_t* descriptions[]={L"Windows 10 22H2 | x64 | Gaming Edition\nWydajność. Minimalizm. Kontrola.",L"Źródło: oryginalny obraz ISO Windows 10 22H2 x64.\nAktualizacje: KB5143583 (19045.7943), .NET KB5137288 / KB5137285.\nPakiety pobierane oddzielnie. Wymagane uprawnienia ESU.",L"Podaj nazwę lokalnego konta.\nTo jest plan konfiguracji; konto nie zostanie utworzone.",L"Plan: usuwanie zbędnych aplikacji, RAM, zasilanie,\nefekty wizualne, prywatność, Chrome.\nSilnik wykonawczy nie jest jeszcze dostępny.",L"Brak wykonanych operacji. To wersja testowa interfejsu.",L"Plan: OsamkaOS Control, historia zmian, tapeta i motyw.",L"Zakończono podgląd konfiguracji.\nNie zmieniono systemu ani plików ISO."};
+void loadBackground(){
+ wchar_t exe[32768]{};DWORD len=GetModuleFileNameW(nullptr,exe,32768);
+ if(!len||len>=32768||!gdipToken)return;
+ auto file=std::filesystem::path(exe).parent_path()/L"Assets"/L"cs16-background.jpg";
+ WIN32_FILE_ATTRIBUTE_DATA a{};
+ if(!GetFileAttributesExW(file.c_str(),GetFileExInfoStandard,&a)||(a.dwFileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT))||a.nFileSizeHigh||a.nFileSizeLow>2*1024*1024)return;
+ auto img=std::make_unique<Gdiplus::Image>(file.c_str(),FALSE);
+ if(img->GetLastStatus()==Gdiplus::Ok&&img->GetWidth()>0&&img->GetHeight()>0&&img->GetWidth()<=4096&&img->GetHeight()<=4096)background=std::move(img);
+}
+void paintBackground(HDC dc,const RECT& r){
+ FillRect(dc,&r,brush);
+ if(!gdipToken)return;
+ Gdiplus::Graphics g(dc);
+ const int w=r.right,h=r.bottom;
+ if(w<=0||h<=0)return;
+ if(background){
+  const double scale=std::max(static_cast<double>(w)/background->GetWidth(),static_cast<double>(h)/background->GetHeight());
+  const int iw=static_cast<int>(background->GetWidth()*scale+0.5),ih=static_cast<int>(background->GetHeight()*scale+0.5);
+  g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+  g.DrawImage(background.get(),(w-iw)/2,(h-ih)/2,iw,ih);
+ }
+ Gdiplus::SolidBrush veil(Gdiplus::Color(72,5,9,22));g.FillRectangle(&veil,0,0,w,h);
+ Gdiplus::SolidBrush sidebar(Gdiplus::Color(225,9,14,30));g.FillRectangle(&sidebar,0,0,w/3-20,h);
+ Gdiplus::SolidBrush panel(Gdiplus::Color(page==0?145:225,9,14,30));g.FillRectangle(&panel,w/3-10,96,w-w/3-14,h-110);
+ Gdiplus::SolidBrush line(Gdiplus::Color(255,57,198,255));g.FillRectangle(&line,0,0,w/3-20,4);
+ const int track=w-w/3-48;g.FillRectangle(&line,w/3,h-16,track*(page+1)/7,3);
+}
+void startTransition(HWND w){transitionStart=GetTickCount64();SetTimer(w,transitionTimer,16,nullptr);}
 void visible(HWND h,bool show){ShowWindow(h,show?SW_SHOW:SW_HIDE);}
 void refresh(HWND w){
  visible(homeButton,page==1);visible(proButton,page==1);visible(updateButton,page==1);visible(infoButton,page==1);
@@ -98,23 +134,24 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
  switch(m){
  case WM_CREATE:{
   brush=CreateSolidBrush(bg);
+  loadBackground();
   font=CreateFontW(-20,0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
   headline=CreateFontW(-42,0,0,0,FW_BOLD,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
   smallFont=CreateFontW(-17,0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
-  nextButton=child(w,L"BUTTON",L"Dalej >",BS_PUSHBUTTON,nextId);
-  backButton=child(w,L"BUTTON",L"Wstecz",BS_PUSHBUTTON,backId);
-  closeButton=child(w,L"BUTTON",L"Anuluj",BS_PUSHBUTTON,closeId);
+  nextButton=child(w,L"BUTTON",L"Dalej >",BS_OWNERDRAW,nextId);
+  backButton=child(w,L"BUTTON",L"Wstecz",BS_OWNERDRAW,backId);
+  closeButton=child(w,L"BUTTON",L"Anuluj",BS_OWNERDRAW,closeId);
   homeButton=child(w,L"BUTTON",L"Windows 10 Home",BS_AUTORADIOBUTTON|WS_GROUP,homeId);
   proButton=child(w,L"BUTTON",L"Windows 10 Pro",BS_AUTORADIOBUTTON,proId);
   updateButton=child(w,L"BUTTON",L"Zainstaluj z aktualizacjami",BS_AUTOCHECKBOX|WS_GROUP,updateId);
   userBox=child(w,L"EDIT",L"",WS_BORDER|ES_AUTOHSCROLL,userId);
-  infoButton=child(w,L"BUTTON",L"Katalog LCU",BS_PUSHBUTTON,infoId);
+  infoButton=child(w,L"BUTTON",L"Katalog LCU",BS_OWNERDRAW,infoId);
   isoBox=child(w,L"EDIT",L"Wybierz pobrany plik ISO",WS_BORDER|ES_READONLY|ES_AUTOHSCROLL,isoId);
-  browseButton=child(w,L"BUTTON",L"Wybierz ISO...",BS_PUSHBUTTON,browseId);
+  browseButton=child(w,L"BUTTON",L"Wybierz ISO...",BS_OWNERDRAW,browseId);
   usbButton=child(w,L"BUTTON",L"Instalacja przez USB",BS_AUTOCHECKBOX,usbId);
-  usbHelpButton=child(w,L"BUTTON",L"Przygotuj USB...",BS_PUSHBUTTON,usbHelpId);
-  downloadButton=child(w,L"BUTTON",L"Pobierz pakiety",BS_PUSHBUTTON,downloadId);
-  netButton=child(w,L"BUTTON",L"Pakiety .NET",BS_PUSHBUTTON,netId);
+  usbHelpButton=child(w,L"BUTTON",L"Przygotuj USB...",BS_OWNERDRAW,usbHelpId);
+  downloadButton=child(w,L"BUTTON",L"Pobierz pakiety",BS_OWNERDRAW,downloadId);
+  netButton=child(w,L"BUTTON",L"Pakiety .NET",BS_OWNERDRAW,netId);
   if(!isoBox||!browseButton||!usbButton||!usbHelpButton||!downloadButton||!netButton)return -1;
   if(!nextButton||!backButton||!closeButton||!homeButton||!proButton||!updateButton||!userBox||!infoButton)return -1;
   SendMessageW(homeButton,BM_SETCHECK,BST_CHECKED,0);
@@ -124,21 +161,40 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
  }
  case WM_SIZE:if(nextButton)layout(w);return 0;
  case WM_CTLCOLORBTN:case WM_CTLCOLORSTATIC:{HDC dc=reinterpret_cast<HDC>(wp);SetTextColor(dc,fg);SetBkColor(dc,bg);return reinterpret_cast<LRESULT>(brush);}
+ case WM_ERASEBKGND:return 1;
+ case WM_TIMER:if(wp==transitionTimer){if(GetTickCount64()-transitionStart>=180){KillTimer(w,transitionTimer);transitionStart=0;}InvalidateRect(w,nullptr,FALSE);return 0;}break;
+ case WM_DRAWITEM:{
+  const auto* d=reinterpret_cast<const DRAWITEMSTRUCT*>(lp);if(!d||d->CtlType!=ODT_BUTTON)break;
+  const bool primary=d->CtlID==nextId,disabled=(d->itemState&ODS_DISABLED)!=0,pressed=(d->itemState&ODS_SELECTED)!=0;
+  COLORREF fill=disabled?RGB(28,36,52):primary?(pressed?RGB(21,123,195):RGB(13,100,174)):(pressed?RGB(38,60,83):RGB(20,33,51));
+  HBRUSH b=CreateSolidBrush(fill);FillRect(d->hDC,&d->rcItem,b);DeleteObject(b);
+  HBRUSH edge=CreateSolidBrush(primary?accent:RGB(56,76,103));FrameRect(d->hDC,&d->rcItem,edge);DeleteObject(edge);
+  wchar_t label[128]{};GetWindowTextW(d->hwndItem,label,128);RECT rc=d->rcItem;
+  auto old=SelectObject(d->hDC,font);SetBkMode(d->hDC,TRANSPARENT);SetTextColor(d->hDC,disabled?RGB(140,151,166):fg);DrawTextW(d->hDC,label,-1,&rc,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX);SelectObject(d->hDC,old);
+  if(d->itemState&ODS_FOCUS){InflateRect(&rc,-4,-4);DrawFocusRect(d->hDC,&rc);}return TRUE;
+ }
  case WM_PAINT:{
-  PAINTSTRUCT ps{};HDC dc=BeginPaint(w,&ps);RECT r{};GetClientRect(w,&r);FillRect(dc,&r,brush);
+  PAINTSTRUCT ps{};HDC screen=BeginPaint(w,&ps);RECT r{};GetClientRect(w,&r);
+  if(r.right<=0||r.bottom<=0){EndPaint(w,&ps);return 0;}
+  HDC mem=CreateCompatibleDC(screen);HBITMAP bitmap=mem?CreateCompatibleBitmap(screen,r.right,r.bottom):nullptr;
+  HGDIOBJ oldBitmap=bitmap?SelectObject(mem,bitmap):nullptr;HDC dc=bitmap?mem:screen;
+  paintBackground(dc,r);
   int x=r.right/3;
   draw(dc,{32,32,x-12,96},L"OSAMKAOS",headline,accent);
   draw(dc,{32,100,x-12,140},L"SETUP / 0.1.0 ALPHA",smallFont,fg);
-  for(int i=0;i<7;++i)draw(dc,{32,180+i*54,x-10,230+i*54},titles[i],font,i==page?accent:fg);
-  draw(dc,{x,115,r.right-48,190},titles[page],headline,fg);
+  const int step=std::max(32,std::min(54,(static_cast<int>(r.bottom)-200)/7));
+  for(int i=0;i<7;++i){auto label=std::wstring(L"0")+std::to_wstring(i+1)+L"  "+titles[i];draw(dc,{32,165+i*step,x-26,165+(i+1)*step},label.c_str(),smallFont,i==page?accent:(i<page?RGB(142,176,194):fg));}
+  int offset=transitionStart?static_cast<int>(12*(180-std::min<ULONGLONG>(180,GetTickCount64()-transitionStart))/180):0;
+  draw(dc,{x+offset,115,r.right-48,190},titles[page],headline,fg);
   draw(dc,{x,210,r.right-48,r.bottom/2},descriptions[page],font,fg);
   if(page==6){auto plan=std::wstring(L"Edycja: ")+(pro?L"Pro":L"Home")+L" | Aktualizacje: "+(updates?L"tak":L"nie")+L" | USB: "+(usb?L"tak":L"nie");draw(dc,{x,r.bottom/2,r.right-48,r.bottom-90},plan.c_str(),font,accent);}
-  EndPaint(w,&ps);return 0;
+  if(bitmap){BitBlt(screen,0,0,r.right,r.bottom,mem,0,0,SRCCOPY);SelectObject(mem,oldBitmap);DeleteObject(bitmap);}
+  if(mem)DeleteDC(mem);EndPaint(w,&ps);return 0;
  }
  case WM_COMMAND:if(HIWORD(wp)==BN_CLICKED){
   switch(LOWORD(wp)){
   case closeId:SendMessageW(w,WM_CLOSE,0,0);return 0;
-  case backId:if(page>0)--page;refresh(w);return 0;
+  case backId:if(page>0){--page;startTransition(w);}refresh(w);return 0;
   case browseId:selectIso(w);return 0;
   case updateId:refresh(w);return 0;
   case downloadId:openUpdateDownloader(w);return 0;
@@ -150,17 +206,19 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
    if(page==6){DestroyWindow(w);return 0;}
    if(page==1){if(!validIso()){MessageBoxW(w,L"Najpierw wybierz istniejący plik ISO. Pełna weryfikacja SHA-256 nastąpi przed budową obrazu.",L"OsamkaOS",MB_OK|MB_ICONWARNING);return 0;}usb=SendMessageW(usbButton,BM_GETCHECK,0,0)==BST_CHECKED;pro=SendMessageW(proButton,BM_GETCHECK,0,0)==BST_CHECKED;updates=SendMessageW(updateButton,BM_GETCHECK,0,0)==BST_CHECKED;}
    if(page==2){wchar_t name[21]{};GetWindowTextW(userBox,name,21);if(!validName(name)){MessageBoxW(w,L"Wprowadź poprawną nazwę konta (1–20 znaków).",L"OsamkaOS",MB_OK|MB_ICONWARNING);return 0;}username=name;}
-   ++page;refresh(w);return 0;
+   ++page;startTransition(w);refresh(w);return 0;
   }
  }break;
  case WM_CLOSE:if(MessageBoxW(w,L"Zamknąć podgląd konfiguracji?",L"OsamkaOS",MB_YESNO|MB_ICONQUESTION)==IDYES)DestroyWindow(w);return 0;
- case WM_DESTROY:DeleteObject(font);DeleteObject(headline);DeleteObject(smallFont);DeleteObject(brush);PostQuitMessage(0);return 0;
+ case WM_DESTROY:KillTimer(w,transitionTimer);background.reset();DeleteObject(font);DeleteObject(headline);DeleteObject(smallFont);DeleteObject(brush);PostQuitMessage(0);return 0;
  }
  return DefWindowProcW(w,m,wp,lp);
 }
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int){
  SetProcessDPIAware();
+ Gdiplus::GdiplusStartupInput input;Gdiplus::GdiplusStartup(&gdipToken,&input,nullptr);
+ struct Cleanup{~Cleanup(){background.reset();if(gdipToken)Gdiplus::GdiplusShutdown(gdipToken);}} cleanup;
  WNDCLASSW cls{};cls.hInstance=instance;cls.lpfnWndProc=proc;cls.hCursor=LoadCursorW(nullptr,IDC_ARROW);cls.lpszClassName=L"OsamkaOSV2";
  if(!RegisterClassW(&cls))return 1;
  HWND w=CreateWindowExW(WS_EX_APPWINDOW,cls.lpszClassName,L"OsamkaOS Setup",WS_POPUP|WS_CLIPCHILDREN,0,0,GetSystemMetrics(SM_CXSCREEN),GetSystemMetrics(SM_CYSCREEN),nullptr,nullptr,instance,nullptr);
