@@ -1,0 +1,10 @@
+# Generate shared icon at configure time.
+set(OSAMKA_ICON_SCRIPT "${CMAKE_CURRENT_LIST_DIR}/Build-AppIcon.ps1")
+set(OSAMKA_ICON_FILE "${CMAKE_CURRENT_BINARY_DIR}/OsamkaOS.ico")
+set(OSAMKA_ICON_RC "${CMAKE_CURRENT_BINARY_DIR}/OsamkaOS-icon.rc")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${OSAMKA_ICON_SCRIPT}")
+execute_process(COMMAND "$ENV{SystemRoot}/System32/WindowsPowerShell/v1.0/powershell.exe" -NoLogo -NoProfile -NonInteractive -File "${OSAMKA_ICON_SCRIPT}" -Output "${OSAMKA_ICON_FILE}" RESULT_VARIABLE icon_result ERROR_VARIABLE icon_error)
+if(NOT icon_result STREQUAL "0" OR NOT EXISTS "${OSAMKA_ICON_FILE}")
+  message(FATAL_ERROR "OsamkaOS icon generation failed: ${icon_error}")
+endif()
+file(WRITE "${OSAMKA_ICON_RC}" "101 ICON \"${OSAMKA_ICON_FILE}\"\n")
