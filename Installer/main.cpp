@@ -368,7 +368,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int){
  const HRESULT comResult=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);comReady=SUCCEEDED(comResult)||comResult==RPC_E_CHANGED_MODE;
  Gdiplus::GdiplusStartupInput input;Gdiplus::GdiplusStartup(&gdipToken,&input,nullptr);
  struct Cleanup{HRESULT comResult;~Cleanup(){releaseRenderer();background.reset();if(gdipToken)Gdiplus::GdiplusShutdown(gdipToken);if(SUCCEEDED(comResult))CoUninitialize();}} cleanup{comResult};
- WNDCLASSW cls{};cls.hInstance=instance;cls.lpfnWndProc=proc;cls.hCursor=LoadCursorW(nullptr,IDC_ARROW);cls.lpszClassName=L"OsamkaOSV2";
+ WNDCLASSW cls{};cls.hInstance=instance;cls.lpfnWndProc=proc;cls.hCursor=LoadCursorW(nullptr,IDC_ARROW);cls.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(101));cls.lpszClassName=L"OsamkaOSV2";
  if(!RegisterClassW(&cls))return 1;
  HWND w=CreateWindowExW(WS_EX_APPWINDOW,cls.lpszClassName,L"OsamkaOS Setup",WS_POPUP|WS_CLIPCHILDREN,0,0,GetSystemMetrics(SM_CXSCREEN),GetSystemMetrics(SM_CYSCREEN),nullptr,nullptr,instance,nullptr);
  if(!w)return 2;
