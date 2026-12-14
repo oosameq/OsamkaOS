@@ -257,7 +257,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int){
  wchar_t exe[32768]{},win[32768]{};
  DWORD a=GetModuleFileNameW(nullptr,exe,32768),b=GetWindowsDirectoryW(win,32768);if(!a||a>=32768||!b||b>=32768)return 1;
  appDir=fs::path(exe).parent_path();windowsDir=win;
- WNDCLASSW cls{};cls.hInstance=instance;cls.lpfnWndProc=proc;cls.hCursor=LoadCursorW(nullptr,IDC_ARROW);cls.lpszClassName=L"OsamkaOSControl";
+ WNDCLASSW cls{};cls.hInstance=instance;cls.lpfnWndProc=proc;cls.hCursor=LoadCursorW(nullptr,IDC_ARROW);cls.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(101));cls.lpszClassName=L"OsamkaOSControl";
  if(!RegisterClassW(&cls))return 2;
  HWND w=CreateWindowExW(0,cls.lpszClassName,L"OsamkaOS Control | 0.1.0 Alpha",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,960,600,nullptr,nullptr,instance,nullptr);
  if(!w)return 3;ShowWindow(w,SW_SHOW);UpdateWindow(w);
