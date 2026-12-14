@@ -127,7 +127,18 @@ if ((Read-Host 'Review BitLocker status? Type YES') -ceq 'YES') {
 }
 Write-Host 'PERFORMANCE'
 $flags=@()
-if ((Read-Host 'Enable automatic pagefile management? Type YES') -ceq 'YES') {$flags+='-SystemManagedPagefile'}
+$paging=Read-Host 'Pamiec wirtualna: AUTO = zarzadzanie przez Windows, CUSTOM = wlasny rozmiar, Enter = bez zmian'
+if ($paging -ceq 'AUTO') {$flags+='-SystemManagedPagefile'}
+elseif ($paging -ceq 'CUSTOM') {
+    $initial=0;$maximum=0
+    $first=Read-Host 'Rozmiar poczatkowy w MiB (256-262144)'
+    $last=Read-Host 'Rozmiar maksymalny w MiB (256-262144)'
+    if (-not [int]::TryParse($first,[ref]$initial) -or -not [int]::TryParse($last,[ref]$maximum) -or $initial -lt 256 -or $maximum -lt $initial -or $maximum -gt 262144) {
+        Write-Warning 'Nieprawidlowe rozmiary. Pamiec wirtualna pozostanie bez zmian.'
+    } else {
+        $flags+=@('-PagefileInitialMB',[string]$initial,'-PagefileMaximumMB',[string]$maximum)
+    }
+}
 if ((Read-Host 'Enable memory compression? Type YES') -ceq 'YES') {$flags+='-MemoryCompression'}
 if ((Read-Host 'Prefer foreground programs in CPU scheduling? Type YES') -ceq 'YES') {$flags+='-ProgramsScheduling'}
 if ((Read-Host 'Select Ultimate Performance (higher power/heat possible)? Type YES') -ceq 'YES') {$flags+='-UltimatePerformance'}
