@@ -22,7 +22,7 @@ jobs:
         run: |
           $m=Get-Content Updates/windows10-22h2-x64.json -Raw | ConvertFrom-Json
           if ($m.schema -ne 1 -or $m.architecture -ne 'x64' -or $m.displayVersion -ne '22H2' -or $m.targetBuild -notmatch '^19045\.[0-9]+$') {throw 'Invalid update baseline'}
-          Get-ChildItem Updates,USB,Optimization,Benchmarks,Signing,Bundle -Filter *.ps1 -Recurse | ForEach-Object {
+          Get-ChildItem Updates,USB,Optimization,Benchmarks,Signing,Bundle,Health -Filter *.ps1 -Recurse | ForEach-Object {
             $tokens=$null; $errors=$null
             [System.Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$tokens,[ref]$errors) | Out-Null
             if ($errors.Count) {throw ($errors | Out-String)}
@@ -41,6 +41,8 @@ jobs:
           Copy-Item USB dist/USB -Recurse
           Copy-Item Optimization dist/Optimization -Recurse
           Copy-Item Benchmarks dist/Benchmarks -Recurse
+          New-Item -ItemType Directory dist/Health | Out-Null
+          Copy-Item Health/*.ps1,Health/README.md,build/Release/OsamkaOSHealth.exe dist/Health
           Copy-Item Docs/INSTALLER.md dist/README.md
           Copy-Item LICENSE dist/LICENSE.txt
           New-Item -ItemType Directory dist/Assets | Out-Null
@@ -74,6 +76,12 @@ jobs:
         with:
           name: OsamkaOS-v0.1.0-alpha-x64
           path: dist/
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OsamkaOS-Health-x64
+          path: dist/Health/
           if-no-files-found: error
 
       - name: Build single-file installer (unsigned until publisher signs)
