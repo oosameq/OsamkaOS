@@ -22,9 +22,14 @@ $params=@{SourceIso=$SourceIso;Edition=$Edition;OutputDirectory=$work;Apply=$tru
 if ($WithUpdates) {
     Write-Host 'Use a trusted local package plan with independently verified SHA-256 values.'
     Write-Host 'A download receipt is NOT a package plan. No automatic fallback to unpatched mode.'
-    $plan=(Read-Host 'Full path to trusted servicing plan JSON').Trim().Trim('"')
-    if (-not $plan) {throw 'Cancelled: update integration selected but package plan missing.'}
     if ((Read-Host 'Type ESU to confirm applicable Windows 10 ESU entitlement') -cne 'ESU') {throw 'Cancelled: entitlement not confirmed.'}
+    $plan=(Read-Host 'Full path to trusted servicing plan JSON, or type NEW to prepare one').Trim().Trim('"')
+    if ($plan -ceq 'NEW') {
+        $created=@(& (Join-Path (Split-Path $PSScriptRoot -Parent) 'Updates\New-PackagePlan.ps1') -Destination $work)
+        if ($created.Count -ne 1 -or $created[0] -isnot [string]) {throw 'No trusted plan was prepared.'}
+        $plan=$created[0]
+    }
+    if (-not $plan) {throw 'Cancelled: update integration selected but package plan missing.'}
     $params.PackagePlan=$plan
     $params.ConfirmEsuEntitlement=$true
 }
