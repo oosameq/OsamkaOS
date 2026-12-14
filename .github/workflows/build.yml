@@ -88,6 +88,9 @@ jobs:
           New-Item -ItemType Directory single | Out-Null
           Copy-Item bundle-build/Release/OsamkaOS.exe single/OsamkaOS.exe
           $file=Get-Item single/OsamkaOS.exe
+          $check=Start-Process -FilePath $file.FullName -ArgumentList '/verify-payload' -Wait -PassThru
+          if ($check.ExitCode -ne 0) {throw 'Embedded SHA-256 integrity verification failed'}
+          Write-Host 'Single EXE executed and verified all embedded file hashes; no Windows installation performed.'
           if ($file.Length -gt 21MB) {throw 'Single installer exceeds size limit'}
           Write-Host "Single installer bytes: $($file.Length)"
           Write-Host "Single installer SHA-256: $((Get-FileHash $file.FullName -Algorithm SHA256).Hash)"
