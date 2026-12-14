@@ -10,7 +10,7 @@ $out=(Get-Item -LiteralPath $GeneratedDirectory).FullName
 $entries=@(Get-ChildItem -LiteralPath $root -File -Recurse | Sort-Object FullName)
 if ($entries.Count -gt 220 -or ($entries | Measure-Object Length -Sum).Sum -gt 20MB) {throw 'Bundle too large.'}
 $rc=@()
-$header=@('#pragma once','struct Entry { unsigned short id; const wchar_t* path; };','inline constexpr Entry payload[] = {')
+$header=@('#pragma once','struct Entry { unsigned short id; const wchar_t* path; const wchar_t* sha256; };','inline constexpr Entry payload[] = {')
 $id=1000
 foreach ($f in $entries) {
     $relative=$f.FullName.Substring($root.Length+1).Replace('\','/')
@@ -19,7 +19,8 @@ foreach ($f in $entries) {
     $path=$f.FullName.Replace('\','/')
     if ($path.Contains('"')) {throw 'Invalid resource source path.'}
     $rc+=('{0} RCDATA "{1}"' -f $id,$path)
-    $header+=('  {{{0}, L"{1}"}},' -f $id,$relative)
+    $hash=(Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash
+    $header+=('  {{{0}, L"{1}", L"{2}"}},' -f $id,$relative,$hash)
     $id++
 }
 $header+='};'
