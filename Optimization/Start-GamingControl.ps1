@@ -125,7 +125,7 @@ $timer.Add_Tick({
         $script:process.Dispose();$script:process=$null
         $timer.Stop()
         $script:status.Text="$($script:running) / Kod wyjscia: $code. Sprawdz raport modulu; sam kod nie potwierdza zmian."
-        $window.Show();$window.Activate() | Out-Null
+        $window.WindowState=[Windows.WindowState]::Maximized;$window.Activate() | Out-Null
     }
 })
 function LaunchModule([string]$Name,[string[]]$Arguments,[bool]$Elevated=$false) {
@@ -140,7 +140,7 @@ function LaunchModule([string]$Name,[string[]]$Arguments,[bool]$Elevated=$false)
         $script:process=Start-Process @p
         $script:running=$Name
         $script:status.Text="Uruchomiono: $Name"
-        $window.Hide()
+        $window.WindowState=[Windows.WindowState]::Minimized
         $timer.Start()
     } catch {$script:status.Text="Nie uruchomiono: $($_.Exception.Message)"}
 }
