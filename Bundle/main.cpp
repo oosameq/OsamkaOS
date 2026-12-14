@@ -7,6 +7,8 @@
 #include <stdexcept>
 #include <bcrypt.h>
 #include <vector>
+#include <cwchar>
+#include <utility>
 #pragma comment(lib, "bcrypt.lib")
 #include "payload.h"
 namespace fs=std::filesystem;
@@ -27,12 +29,16 @@ std::wstring sha256(const void* data,DWORD bytes){
  for(unsigned char v:digest){result+=hex[v>>4];result+=hex[v&15];}
  return result;
 }
-void writeResource(const Entry& e,const fs::path& target){
+std::pair<const void*,DWORD> resourceData(const Entry& e){
  HRSRC res=FindResourceW(nullptr,MAKEINTRESOURCEW(e.id),RT_RCDATA);
  require(res!=nullptr);
  DWORD bytes=SizeofResource(nullptr,res);require(bytes>0&&bytes<=4*1024*1024);
  HGLOBAL loaded=LoadResource(nullptr,res);require(loaded!=nullptr);
  const void* data=LockResource(loaded);require(data!=nullptr);require(sha256(data,bytes)==e.sha256);
+ return {data,bytes};
+}
+void writeResource(const Entry& e,const fs::path& target){
+ const auto [data,bytes]=resourceData(e);
  std::error_code ec;
  fs::create_directories(target.parent_path(),ec);require(!ec&&regularDir(target.parent_path()));
  HANDLE h=CreateFileW(target.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
@@ -46,7 +52,11 @@ void writeResource(const Entry& e,const fs::path& target){
  require(sized&&size.QuadPart==bytes&&ok&&read==bytes&&sha256(check.data(),bytes)==e.sha256);
 }
 }
-int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int){
+int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR args,int){
+ // CI integrity check: no extraction, no setup launch, no disk modifications.
+ if(args&&std::wcscmp(args,L"/verify-payload")==0){
+  try{for(const auto& e:payload)(void)resourceData(e);return 0;}catch(...){return 1;}
+ }
  if(MessageBoxW(nullptr,L"OsamkaOS Alpha — jeden plik instalatora.\nProgram wypakuje moduły do nowego chronionego katalogu Program Files i uruchomi konfigurator. Nie instaluje systemu automatycznie.\nKontynuować?",L"OsamkaOS",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)!=IDYES)return 0;
  fs::path root;
  try {
