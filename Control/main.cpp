@@ -82,6 +82,7 @@ void refresh(){
  scan(local,L"OsamkaOS-app-",L"APP-REMOVAL-REPORT.json",L"Usuwanie aplikacji",false,false);
  scan(common,L"OsamkaOS-performance-",L"PERFORMANCE-REPORT.json",L"RAM / CPU / zasilanie",true,true);
  scan(common,L"OsamkaOS-chrome-",L"CHROME-REPORT.json",L"Instalacja Chrome",true,false);
+ scan(common,L"OsamkaOS-features-",L"FEATURES-REPORT.json",L"Funkcje opcjonalne",true,false);
  scan(common,L"OsamkaOS-bitlocker-",L"BITLOCKER-REPORT.json",L"BitLocker",true,false);
  scan(local,L"OsamkaOS-verify-",L"INSTALL-VERIFICATION.json",L"Weryfikacja instalacji",false,false);
  scan(local,L"OsamkaOS-firstlogon-",L"OO-COMPARISON.json",L"O&O — porównanie CFG",false,false);
@@ -167,7 +168,7 @@ void runScript(HWND w,const wchar_t* name,bool elevated,const std::wstring& extr
  if(script.empty()){notify(w,L"Brak modułu. Rozpakuj pełną paczkę lub zbuduj obraz z opcją FirstLogon.");return;}
  if(elevated&&script.parent_path()!=windowsDir/L"OsamkaOS"){notify(w,L"Przywracanie systemowe z GUI wymaga zainstalowanego modułu Windows\\OsamkaOS. W wersji przenośnej użyj ręcznie zaufanego skryptu.");return;}
  auto ps=windowsDir/L"System32"/L"WindowsPowerShell"/L"v1.0"/L"powershell.exe";
- auto args=L"-NoLogo -NoProfile -NoExit -File \""+script.wstring()+L"\""+extra;
+ auto args=std::wstring(wcscmp(name,L"Start-GamingControl.ps1")==0?L"-NoLogo -NoProfile -STA -WindowStyle Hidden -File \"":L"-NoLogo -NoProfile -NoExit -File \"")+script.wstring()+L"\""+extra;
  launch(w,elevated?L"runas":L"open",ps.wstring(),args);
 }
 void restore(HWND w){

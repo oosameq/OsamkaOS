@@ -78,7 +78,7 @@ Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
       <Button x:Name="Chrome" Content="Pobierz i zainstaluj podpisany Google Chrome"/>
       <Button x:Name="Edge" Content="Microsoft Edge: sprawdz mozliwosc odinstalowania"/>
       <Button x:Name="OneDrive" Content="OneDrive: odinstalowanie w Windows"/>
-      <Button x:Name="Features" Content="Funkcje opcjonalne Windows"/>
+      <Button x:Name="Features" Content="Funkcje opcjonalne: przejrzyj i wylacz zbedne"/><Button x:Name="NativeFeatures" Content="Wszystkie funkcje Windows / przywracanie"/>
       <Button x:Name="BitLocker" Content="BitLocker: sprawdz stan szyfrowania"/>
       <TextBlock Text="Odszyfrowanie woluminu jest dostepne w pelnym kreatorze, po osobnym potwierdzeniu. Nie usuwamy WebView2 ani skladnikow zabezpieczen." Foreground="#A5BBD0" Margin="0,12"/>
      </StackPanel>
@@ -130,7 +130,7 @@ $timer.Add_Tick({
 })
 function LaunchModule([string]$Name,[string[]]$Arguments,[bool]$Elevated=$false) {
     if ($script:process) {return}
-    if ($Name -notin @('Start-FirstLogon.ps1','Set-PerformanceProfile.ps1','Set-UserProfile.ps1','Install-Chrome.ps1','Remove-SupportedApplication.ps1','Manage-BitLocker.ps1','Verify-InstalledSystem.ps1')) {throw 'Unsupported module.'}
+    if ($Name -notin @('Start-FirstLogon.ps1','Set-PerformanceProfile.ps1','Set-UserProfile.ps1','Install-Chrome.ps1','Remove-SupportedApplication.ps1','Manage-BitLocker.ps1','Verify-InstalledSystem.ps1','Set-OptionalFeatures.ps1')) {throw 'Unsupported module.'}
     $file=Join-Path $PSScriptRoot $Name
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {$script:status.Text="Brak modulu: $Name";return}
     $exe=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
@@ -192,14 +192,15 @@ function OpenExternal([string]$Target) {
 (Element 'FullSequence').Add_Click({LaunchModule 'Start-FirstLogon.ps1' @('-Manual')})
 (Element 'Verify').Add_Click({LaunchModule 'Verify-InstalledSystem.ps1' @()})
 (Element 'Control').Add_Click({OpenExternal (Join-Path $PSScriptRoot 'OsamkaOSControl.exe')})
-(Element 'Features').Add_Click({OpenExternal (Join-Path $env:SystemRoot 'System32\OptionalFeatures.exe')})
+(Element 'Features').Add_Click({LaunchModule 'Set-OptionalFeatures.ps1' @('-Apply') $true})
+(Element 'NativeFeatures').Add_Click({OpenExternal (Join-Path $env:SystemRoot 'System32\OptionalFeatures.exe')})
 (Element 'GameMode').Add_Click({OpenExternal 'ms-settings:gaming-gamemode'})
 (Element 'Startup').Add_Click({OpenExternal 'ms-settings:startupapps'})
 (Element 'OO').Add_Click({OpenExternal 'https://www.oo-software.com/en/shutup10'})
 (Element 'Wallpaper').Add_Click({OpenExternal 'ms-settings:personalization-background'})
 (Element 'Updates').Add_Click({OpenExternal 'ms-settings:windowsupdate'})
 if (-not $accountOk) {
-    foreach ($n in @('ApplyPerformance','Visual','ApplyPrivacy','Chrome','Edge','OneDrive','BitLocker','Features','GameMode','Startup','Verify','Control','Wallpaper','Updates')) {(Element $n).IsEnabled=$false}
+    foreach ($n in @('ApplyPerformance','Visual','ApplyPrivacy','Chrome','Edge','OneDrive','BitLocker','Features','NativeFeatures','GameMode','Startup','Verify','Control','Wallpaper','Updates')) {(Element $n).IsEnabled=$false}
     $script:status.Text='Zaloguj sie na wybrane konto lokalne lub otworz pelny kreator, aby je skonfigurowac.'
 }
 $window.Add_Closing({param($sender,$eventArgs) if ($script:process) {$eventArgs.Cancel=$true}})
