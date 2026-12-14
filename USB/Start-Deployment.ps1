@@ -13,10 +13,16 @@ param(
     [ValidatePattern('^(?:[0-9A-Fa-f]{4}){1,20}$')][string]$AccountHex
 )
 $ErrorActionPreference='Stop'
-Write-Host 'OsamkaOS - experimental image build'
+try {
+Write-Host 'OsamkaOS - przygotowanie obrazu Windows'
 Write-Host 'The original ISO and live Windows will not be modified.'
 Write-Host "Edition: $Edition | Updates: $([bool]$WithUpdates) | USB: $([bool]$PrepareUsb)"
-$work=(Read-Host 'Existing local NTFS work directory (30 GiB free minimum)').Trim().Trim('"')
+$defaultWork=Join-Path $env:SystemDrive 'OsamkaOS-Work'
+$work=(Read-Host "Katalog roboczy NTFS, minimum 30 GiB (Enter = $defaultWork)").Trim().Trim('"')
+if (-not $work) {
+    $work=$defaultWork
+    if (-not (Test-Path -LiteralPath $work)) {New-Item -ItemType Directory -Path $work | Out-Null}
+}
 if (-not $work) {throw 'Cancelled: no work directory.'}
 $params=@{SourceIso=$SourceIso;Edition=$Edition;OutputDirectory=$work;Apply=$true;PassThru=$true}
 if ($WithUpdates) {
@@ -61,5 +67,15 @@ if ($PrepareUsb) {
 } else {
     Write-Host 'Build only: no USB writes requested.'
 }
-Write-Host 'Experimental workflow finished. Check the reports; boot and final Windows servicing remain unverified.'
+Write-Host 'Przygotowanie zakonczone. Sprawdz raporty. Rozruch i instalacja Windows nie zostaly jeszcze zweryfikowane.'
+Write-Host "Raport: $reportPath"
 exit 0
+} catch {
+    Write-Host ''
+    Write-Host 'OSAMKAOS: przygotowanie przerwane.' -ForegroundColor Red
+    Write-Host $_.Exception.Message -ForegroundColor Red
+    Write-Host $_.ScriptStackTrace
+    Write-Host 'Nie uruchamiaj niekompletnego nosnika. Wroc do kreatora po zamknieciu konsoli.'
+    $null=Read-Host 'Nacisnij Enter, aby wrocic do instalatora'
+    exit 1
+}
