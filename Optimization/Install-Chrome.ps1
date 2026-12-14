@@ -2,7 +2,8 @@
 #Requires -RunAsAdministrator
 [CmdletBinding(SupportsShouldProcess=$true,ConfirmImpact='High')]
 param(
-    [Parameter(Mandatory=$true)][string]$MsiPath,
+    [Parameter(Mandatory=$true,ParameterSetName='Local')][string]$MsiPath,
+    [Parameter(Mandatory=$true,ParameterSetName='Download')][switch]$Download,
     [switch]$Apply
 )
 $ErrorActionPreference='Stop'
@@ -28,16 +29,22 @@ function InspectMsi([string]$Path) {
         foreach ($obj in @($record,$view,$summary,$db,$installer)) {if ($null -ne $obj) {[Runtime.InteropServices.Marshal]::FinalReleaseComObject($obj) | Out-Null}}
     }
 }
-$file=Get-Item -LiteralPath $MsiPath
-if ($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $file.Extension -ne '.msi') {throw 'Select regular MSI from https://chromeenterprise.google/download/ .'}
-$before=InspectMsi $file.FullName
-$before | Format-List | Out-Host
+$url='https://dl.google.com/edgedl/chrome/install/GoogleChromeStandaloneEnterprise64.msi'
+if ($Download) {
+    Write-Host "Official Google x64 MSI source: $url"
+} else {
+    $file=Get-Item -LiteralPath $MsiPath
+    if ($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $file.Extension -ne '.msi') {throw 'Select regular MSI from https://chromeenterprise.google/download/ .'}
+    $before=InspectMsi $file.FullName
+    $before | Format-List | Out-Host
+}
 if (-not $Apply) {Write-Host 'Preview only. No installation.';return}
 if (-not $PSCmdlet.ShouldProcess($env:COMPUTERNAME,'Install verified Google Chrome x64')) {return}
 if ((Read-Host 'Type INSTALL CHROME') -cne 'INSTALL CHROME') {throw 'Cancelled.'}
 $dir=Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) ('OsamkaOS-chrome-'+[Guid]::NewGuid().ToString('N'))
 $acl=New-Object System.Security.AccessControl.DirectorySecurity
 $acl.SetAccessRuleProtection($true,$false)
+$acl.SetOwner([System.Security.Principal.SecurityIdentifier]::new('S-1-5-32-544'))
 foreach ($sid in @('S-1-5-18','S-1-5-32-544')) {
     $identity=[System.Security.Principal.SecurityIdentifier]::new($sid)
     $rule=[System.Security.AccessControl.FileSystemAccessRule]::new($identity,[System.Security.AccessControl.FileSystemRights]::FullControl,([System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [System.Security.AccessControl.InheritanceFlags]::ObjectInherit),[System.Security.AccessControl.PropagationFlags]::None,[System.Security.AccessControl.AccessControlType]::Allow)
@@ -45,9 +52,16 @@ foreach ($sid in @('S-1-5-18','S-1-5-32-544')) {
 }
 [IO.Directory]::CreateDirectory($dir,$acl) | Out-Null
 $staged=Join-Path $dir 'Chrome-x64.msi'
-Copy-Item -LiteralPath $file.FullName -Destination $staged
+if ($Download) {
+    [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
+    Write-Host 'Downloading Chrome from Google. No unsigned fallback.'
+    Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $staged -MaximumRedirection 0
+    $received=Get-Item -LiteralPath $staged
+    if ($received.Length -le 0 -or $received.Length -gt 500MB) {throw 'Unexpected download size.'}
+} else {Copy-Item -LiteralPath $file.FullName -Destination $staged}
 $check=InspectMsi $staged
-if ($check.sha256 -ne $before.sha256) {throw 'MSI changed during staging.'}
+if (-not $Download -and $check.sha256 -ne $before.sha256) {throw 'MSI changed during staging.'}
+$check | Format-List | Out-Host
 $log=Join-Path $dir 'msi.log'
 $process=Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\msiexec.exe') -ArgumentList @('/i',('"{0}"' -f $staged),'/passive','/norestart','/L*v',('"{0}"' -f $log)) -Wait -PassThru
 $chrome=Join-Path $env:ProgramFiles 'Google\Chrome\Application\chrome.exe'
