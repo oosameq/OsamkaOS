@@ -47,7 +47,17 @@ $work=Join-Path $parent.FullName ('OsamkaOS-build-'+$id)
 [pscustomobject]@{source=$iso.FullName;edition=$Edition;output=$work;integrateUpdates=[bool]$PackagePlan;debloatApps=[bool]$DebloatApps;removeXboxApps=[bool]$RemoveXboxApps;firstLogon=[bool]$FirstLogon;sha256=$sourceSha} | Format-List | Out-Host
 if (-not $Apply) {Write-Host 'Preview only. No directories created, no images mounted. Repeat with Apply to build an independent WIM.';return}
 if (-not $PSCmdlet.ShouldProcess($work,'Create independent Windows image; service only the new WIM')) {return}
-New-Item -ItemType Directory -Path $work | Out-Null
+# Privileged work files must not inherit user-writable permissions.
+$workAcl=New-Object System.Security.AccessControl.DirectorySecurity
+$workAcl.SetAccessRuleProtection($true,$false)
+$workAcl.SetOwner([System.Security.Principal.SecurityIdentifier]::new('S-1-5-32-544'))
+foreach ($sid in @('S-1-5-18','S-1-5-32-544','S-1-5-32-545')) {
+    $identity=[System.Security.Principal.SecurityIdentifier]::new($sid)
+    $rights=if ($sid -eq 'S-1-5-32-545') {[System.Security.AccessControl.FileSystemRights]::ReadAndExecute} else {[System.Security.AccessControl.FileSystemRights]::FullControl}
+    $rule=[System.Security.AccessControl.FileSystemAccessRule]::new($identity,$rights,([System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [System.Security.AccessControl.InheritanceFlags]::ObjectInherit),[System.Security.AccessControl.PropagationFlags]::None,[System.Security.AccessControl.AccessControlType]::Allow)
+    $workAcl.AddAccessRule($rule)
+}
+[IO.Directory]::CreateDirectory($work,$workAcl) | Out-Null
 $mount=Join-Path $work 'Mount'
 $scratch=Join-Path $work 'Scratch'
 $wim=Join-Path $work 'candidate.wim'
@@ -141,6 +151,30 @@ try {
         if ($LASTEXITCODE -ne 0) {throw 'Cannot unload offline registry.'}
     }
     if ($PackagePlan) {
+        # Snapshot the explicitly selected plan and packages into the builder-owned directory
+        # before elevated DISM consumes them. Recheck every copied package against the plan.
+        $planFile=Get-Item -LiteralPath $PackagePlan
+        if ($planFile.Length -gt 256KB -or ($planFile.Attributes -band [IO.FileAttributes]::ReparsePoint)) {throw 'Invalid package plan file.'}
+        $raw=[IO.File]::ReadAllBytes($planFile.FullName)
+        if ($raw.Length -gt 256KB) {throw 'Package plan too large.'}
+        $localPlan=[Text.Encoding]::UTF8.GetString($raw).TrimStart([char]0xFEFF) | ConvertFrom-Json
+        $entries=@($localPlan.packages)
+        if ($entries.Count -lt 2 -or $entries.Count -gt 4) {throw 'Unexpected package count.'}
+        $stage=Join-Path $work 'VerifiedPackages'
+        New-Item -ItemType Directory -Path $stage | Out-Null
+        $seen=@{}
+        foreach ($entry in $entries) {
+            $name=[string]$entry.file
+            if ($name -notmatch '^[A-Za-z0-9_-]+\.(msu|cab)$' -or $name -match '^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])\.' -or $seen.ContainsKey($name) -or $entry.sha256 -notmatch '^[a-fA-F0-9]{64}$') {throw 'Invalid or duplicate package filename.'}
+            $seen[$name]=$true
+            $source=Get-Item -LiteralPath (Join-Path $planFile.DirectoryName $name)
+            if ($source.PSIsContainer -or ($source.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $source.Length -le 0 -or $source.Length -gt 4GB) {throw 'Invalid package file.'}
+            $destination=Join-Path $stage $name
+            Copy-Item -LiteralPath $source.FullName -Destination $destination
+            if ((Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash -ne $entry.sha256) {throw "Staged package hash mismatch: $name"}
+        }
+        $PackagePlan=Join-Path $stage 'PACKAGE-PLAN.json'
+        [IO.File]::WriteAllBytes($PackagePlan,$raw)
         & (Join-Path (Split-Path $PSScriptRoot -Parent) 'Updates\Apply-OfflineUpdates.ps1') -MountPath $mount -PackagePlan $PackagePlan -Apply -Confirm:$false | Out-Host
     }
     $appReport=$null
