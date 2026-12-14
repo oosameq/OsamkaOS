@@ -43,8 +43,10 @@ if($Mode -eq 'Monitor'){
     }
     if($changed.Count){$r.changeToken=[Guid]::NewGuid().ToString('N')}
     $r.changedFiles=$changed
-    # Retain queued changes across successful unchanged polls.
-    $r.pendingFiles=if($changed.Count){@($previous.pendingFiles+$changed | Where-Object {$_ -in $files} | Sort-Object -Unique)}else{@($previous.pendingFiles | Where-Object {$_ -in $files})}
+    # Retain only unconsumed requests, without forgetting changes detected during a repair.
+    $lastRepair=ReadPrevious (Join-Path $root 'Last-Repair.json')
+    $priorPending=if($previous.changeToken -and $previous.changeToken -ne $lastRepair.attemptedToken){@($previous.pendingFiles)}else{@()}
+    $r.pendingFiles=@(@($priorPending)+@($changed) | Where-Object {$_ -in $files} | Sort-Object -Unique)
 }else{
     $monitor=ReadPrevious (Join-Path $root 'Last-Monitor.json')
     $r.attemptedToken=$previous.attemptedToken
