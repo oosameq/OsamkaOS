@@ -15,7 +15,7 @@ if ($ExpectedAccount) {
         $checks+=[pscustomobject]@{name='local-account';status=if ($u.Name -eq $ExpectedAccount -and $u.Enabled) {'verified'} else {'mismatch'};detail='Current account compared with selected account'}
     } catch {$checks+=[pscustomobject]@{name='local-account';status='not-verified';detail='Local account query unavailable'}}
 }
-foreach ($name in @('OsamkaOSControl.exe','Start-FirstLogon.ps1','Start-GamingControl.ps1','Set-OsamkaWallpaper.ps1','Set-OptionalFeatures.ps1','Set-PerformanceProfile.ps1','Set-UserProfile.ps1')) {
+foreach ($name in @('OsamkaOSControl.exe','Start-FirstLogon.ps1','Start-GamingControl.ps1','Set-MaintenanceProfile.ps1','Set-OsamkaWallpaper.ps1','Set-OptionalFeatures.ps1','Set-PerformanceProfile.ps1','Set-UserProfile.ps1')) {
     $file=Join-Path $PSScriptRoot $name
     $exists=Test-Path -LiteralPath $file -PathType Leaf
     $checks+=[pscustomobject]@{name=$name;status=if ($exists) {'present'} else {'missing'};detail=if ($exists) {(Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash} else {$null}}

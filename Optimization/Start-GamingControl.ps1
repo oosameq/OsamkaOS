@@ -89,7 +89,7 @@ Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
       <CheckBox x:Name="Privacy" Content="Ogranicz reklamy i sugestie" IsChecked="True"/>
       <CheckBox x:Name="WinUtil" Content="Wybrane ustawienia prywatnosci WinUtil" IsChecked="True"/>
       <Button x:Name="ApplyPrivacy" Content="Uruchom modul prywatnosci" Background="#155887"/>
-      <Button x:Name="Startup" Content="Przejrzyj aplikacje autostartu"/>
+      <Button x:Name="Maintenance" Content="Punkt przywracania i wybrane uslugi opcjonalne"/><Button x:Name="Startup" Content="Przejrzyj aplikacje autostartu"/><Button x:Name="Storage" Content="Pliki tymczasowe i oczyszczanie Windows"/>
       <Button x:Name="OO" Content="O&amp;O ShutUp10++ / oficjalna strona"/>
      </StackPanel>
      <StackPanel x:Name="ControlPage" Visibility="Collapsed">
@@ -130,7 +130,7 @@ $timer.Add_Tick({
 })
 function LaunchModule([string]$Name,[string[]]$Arguments,[bool]$Elevated=$false) {
     if ($script:process) {return}
-    if ($Name -notin @('Start-FirstLogon.ps1','Set-PerformanceProfile.ps1','Set-UserProfile.ps1','Install-Chrome.ps1','Remove-SupportedApplication.ps1','Manage-BitLocker.ps1','Verify-InstalledSystem.ps1','Set-OptionalFeatures.ps1','Set-OsamkaWallpaper.ps1')) {throw 'Unsupported module.'}
+    if ($Name -notin @('Start-FirstLogon.ps1','Set-PerformanceProfile.ps1','Set-UserProfile.ps1','Install-Chrome.ps1','Remove-SupportedApplication.ps1','Manage-BitLocker.ps1','Verify-InstalledSystem.ps1','Set-OptionalFeatures.ps1','Set-OsamkaWallpaper.ps1','Set-MaintenanceProfile.ps1')) {throw 'Unsupported module.'}
     $file=Join-Path $PSScriptRoot $Name
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {$script:status.Text="Brak modulu: $Name";return}
     $exe=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
@@ -195,13 +195,15 @@ function OpenExternal([string]$Target) {
 (Element 'Features').Add_Click({LaunchModule 'Set-OptionalFeatures.ps1' @('-Apply') $true})
 (Element 'NativeFeatures').Add_Click({OpenExternal (Join-Path $env:SystemRoot 'System32\OptionalFeatures.exe')})
 (Element 'GameMode').Add_Click({OpenExternal 'ms-settings:gaming-gamemode'})
+(Element 'Maintenance').Add_Click({LaunchModule 'Set-MaintenanceProfile.ps1' @('-Apply') $true})
+(Element 'Storage').Add_Click({OpenExternal 'ms-settings:storagesense'})
 (Element 'Startup').Add_Click({OpenExternal 'ms-settings:startupapps'})
 (Element 'OO').Add_Click({OpenExternal 'https://www.oo-software.com/en/shutup10'})
 (Element 'BrandWallpaper').Add_Click({LaunchModule 'Set-OsamkaWallpaper.ps1' @('-Apply')})
 (Element 'Wallpaper').Add_Click({OpenExternal 'ms-settings:personalization-background'})
 (Element 'Updates').Add_Click({OpenExternal 'ms-settings:windowsupdate'})
 if (-not $accountOk) {
-    foreach ($n in @('ApplyPerformance','Visual','ApplyPrivacy','Chrome','Edge','OneDrive','BitLocker','Features','NativeFeatures','GameMode','Startup','Verify','Control','BrandWallpaper','Wallpaper','Updates')) {(Element $n).IsEnabled=$false}
+    foreach ($n in @('ApplyPerformance','Visual','ApplyPrivacy','Chrome','Edge','OneDrive','BitLocker','Features','NativeFeatures','GameMode','Maintenance','Storage','Startup','Verify','Control','BrandWallpaper','Wallpaper','Updates')) {(Element $n).IsEnabled=$false}
     $script:status.Text='Zaloguj sie na wybrane konto lokalne lub otworz pelny kreator, aby je skonfigurowac.'
 }
 $window.Add_Closing({param($sender,$eventArgs) if ($script:process) {$eventArgs.Cancel=$true}})

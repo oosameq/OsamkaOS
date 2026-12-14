@@ -82,6 +82,7 @@ void refresh(){
  scan(local,L"OsamkaOS-app-",L"APP-REMOVAL-REPORT.json",L"Usuwanie aplikacji",false,false);
  scan(common,L"OsamkaOS-performance-",L"PERFORMANCE-REPORT.json",L"RAM / CPU / zasilanie",true,true);
  scan(common,L"OsamkaOS-chrome-",L"CHROME-REPORT.json",L"Instalacja Chrome",true,false);
+ scan(common,L"OsamkaOS-maintenance-",L"MAINTENANCE-REPORT.json",L"Punkt przywracania i usługi",true,false);
  scan(common,L"OsamkaOS-features-",L"FEATURES-REPORT.json",L"Funkcje opcjonalne",true,false);
  scan(common,L"OsamkaOS-bitlocker-",L"BITLOCKER-REPORT.json",L"BitLocker",true,false);
  scan(local,L"OsamkaOS-wallpaper-",L"WALLPAPER-REPORT.json",L"Tapeta OsamkaOS",false,false);
