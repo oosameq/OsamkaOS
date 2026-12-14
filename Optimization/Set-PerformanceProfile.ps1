@@ -3,6 +3,8 @@
 [CmdletBinding(SupportsShouldProcess=$true,ConfirmImpact='High')]
 param(
     [switch]$SystemManagedPagefile,
+    [ValidateRange(256,262144)][int]$PagefileInitialMB,
+    [ValidateRange(256,262144)][int]$PagefileMaximumMB,
     [switch]$MemoryCompression,
     [switch]$ProgramsScheduling,
     [switch]$UltimatePerformance,
@@ -10,6 +12,10 @@ param(
     [switch]$Apply
 )
 $ErrorActionPreference='Stop'
+$manualPagefile=$PSBoundParameters.ContainsKey('PagefileInitialMB') -or $PSBoundParameters.ContainsKey('PagefileMaximumMB')
+if ($manualPagefile -and ($SystemManagedPagefile -or -not $PSBoundParameters.ContainsKey('PagefileInitialMB') -or -not $PSBoundParameters.ContainsKey('PagefileMaximumMB') -or $PagefileMaximumMB -lt $PagefileInitialMB)) {throw 'Choose automatic management or specify both custom sizes, with maximum >= initial.'}
+$systemDrive=[IO.Path]::GetPathRoot($env:SystemRoot).TrimEnd('\')
+if ($systemDrive -notmatch '^[A-Za-z]:$') {throw 'Cannot determine local system drive.'}
 if (-not [Environment]::Is64BitProcess) {throw 'Use x64 Windows PowerShell.'}
 $os=Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
 if ($os.CurrentBuildNumber -ne '19045' -or $os.DisplayVersion -ne '22H2') {throw 'Expected installed Windows 10 22H2.'}
@@ -72,6 +78,20 @@ function RestorePagefile($Value) {
         } finally {$k.Dispose()}
     }
 }
+function WriteCustomPagefile([int]$Initial,[int]$Maximum) {
+    $volume=Get-Volume -DriveLetter $systemDrive.Substring(0,1)
+    if ($volume.DriveType -ne 'Fixed' -or $volume.SizeRemaining -lt ([long]$Maximum*1MB+2GB)) {throw 'Insufficient free space on the system drive for the requested maximum plus 2 GiB reserve.'}
+    SetAutomaticPagefile $false
+    $k=[Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($memoryPath,$true)
+    if (-not $k) {throw 'Cannot open Memory Management for writing.'}
+    try {$k.SetValue('PagingFiles',[string[]]@("$systemDrive\pagefile.sys $Initial $Maximum"),[Microsoft.Win32.RegistryValueKind]::MultiString)} finally {$k.Dispose()}
+}
+function PagefileMatches($A,$B) {
+    if ($A.automatic -ne $B.automatic) {return $false}
+    # Automatic management allows Windows to choose its own paging-file entries.
+    if ($A.automatic) {return $true}
+    EqualState $A $B
+}
 function ReadCompression {[bool](Get-MMAgent -ErrorAction Stop).MemoryCompression}
 function SetCompression([bool]$Value) {
     if ($Value) {Enable-MMAgent -MemoryCompression -ErrorAction Stop}
@@ -97,7 +117,7 @@ function SaveJournal {
     else {[IO.File]::Move($temp,$journalPath)}
 }
 if ($Restore) {
-    if ($SystemManagedPagefile -or $MemoryCompression -or $ProgramsScheduling -or $UltimatePerformance) {throw 'Do not combine restore and optimization selections.'}
+    if ($manualPagefile -or $SystemManagedPagefile -or $MemoryCompression -or $ProgramsScheduling -or $UltimatePerformance) {throw 'Do not combine restore and optimization selections.'}
     $file=Get-Item -LiteralPath $Restore
     if ($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $file.Length -gt 1MB -or $file.Name -ne 'PERFORMANCE-REPORT.json') {throw 'Expected local performance report.'}
     $journal=Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
@@ -109,7 +129,12 @@ if ($Restore) {
         if ($entry.status -ne 'verified') {continue}
         switch ($entry.name) {
             'pagefile' {
-                if ($entry.before.automatic -isnot [bool] -or $entry.before.exists -isnot [bool] -or $entry.after.automatic -isnot [bool] -or -not $entry.after.automatic) {throw 'Invalid pagefile report.'}
+                if ($entry.before.automatic -isnot [bool] -or $entry.before.exists -isnot [bool] -or $entry.after.automatic -isnot [bool] -or $entry.after.exists -isnot [bool]) {throw 'Invalid pagefile report.'}
+                if (-not $entry.after.automatic) {
+                    $v=@($entry.after.values)
+                    if ($v.Count -ne 1 -or $v[0] -notmatch ('^'+[regex]::Escape($systemDrive+'\pagefile.sys')+' ([0-9]{3,6}) ([0-9]{3,6})$')) {throw 'Invalid custom pagefile target.'}
+                    if ([int]$Matches[1] -lt 256 -or [int]$Matches[2] -lt [int]$Matches[1] -or [int]$Matches[2] -gt 262144) {throw 'Invalid custom pagefile sizes.'}
+                }
                 if (-not $entry.before.automatic) {
                     foreach ($v in @($entry.before.values)) {
                         if ($v -isnot [string] -or $v -notmatch '^[A-Za-z]:\\pagefile\.sys\s+\d+\s+\d+$') {throw 'Unsupported custom pagefile entry; restore manually.'}
@@ -132,8 +157,8 @@ if ($Restore) {
         if ($entry.status -eq 'verified') {
             try {
                 $current=Snapshot $entry.name
-                if (EqualState $current $entry.before) {$status='already-restored'}
-                elseif (-not (EqualState $current $entry.after)) {$status='conflict-not-changed'}
+                if ($(if ($entry.name -eq 'pagefile') {PagefileMatches $current $entry.before} else {EqualState $current $entry.before})) {$status='already-restored'}
+                elseif (-not $(if ($entry.name -eq 'pagefile') {PagefileMatches $current $entry.after} else {EqualState $current $entry.after})) {$status='conflict-not-changed'}
                 else {
                     switch ($entry.name) {
                         'pagefile' {RestorePagefile $entry.before}
@@ -141,7 +166,8 @@ if ($Restore) {
                         'scheduling' {WritePriority $entry.before}
                         'power' {Power @('/setactive',[string]$entry.before) | Out-Null}
                     }
-                    if (-not (EqualState (Snapshot $entry.name) $entry.before)) {throw 'Restored state did not verify.'}
+                    $restored=Snapshot $entry.name
+                    if (-not $(if ($entry.name -eq 'pagefile') {PagefileMatches $restored $entry.before} else {EqualState $restored $entry.before})) {throw 'Restored state did not verify.'}
                     $status='restored'
                 }
             } catch {$status='failed';$errorText=$_.Exception.Message}
@@ -154,7 +180,7 @@ if ($Restore) {
     return
 }
 $names=@()
-if ($SystemManagedPagefile) {$names+='pagefile'}
+if ($SystemManagedPagefile -or $manualPagefile) {$names+='pagefile'}
 if ($MemoryCompression) {$names+='compression'}
 if ($ProgramsScheduling) {$names+='scheduling'}
 if ($UltimatePerformance) {$names+='power'}
@@ -169,6 +195,7 @@ $changes=@(foreach ($name in $names) {
     [pscustomobject]@{name=$name;before=$before;after=$null;status='planned';error=$null}
 })
 $changes | Select-Object name,before | Format-Table -AutoSize | Out-Host
+if ($manualPagefile) {Write-Warning 'Custom pagefile sizing replaces the configured paging-file layout with a single system-drive pagefile. Restart required. The initial and maximum sizes affect available disk space and crash dumps.';Write-Host "Requested: $PagefileInitialMB - $PagefileMaximumMB MiB"}
 if ($UltimatePerformance) {Write-Warning 'Ultimate Performance may increase heat and power consumption; no FPS gain is guaranteed.'}
 if (-not $Apply) {Write-Host 'Preview only. No settings changed.';return}
 if (-not $PSCmdlet.ShouldProcess($env:COMPUTERNAME,'Apply selected performance settings to live Windows')) {return}
@@ -177,6 +204,7 @@ if ((Read-Host "Type OPTIMIZE $env:COMPUTERNAME") -cne "OPTIMIZE $env:COMPUTERNA
 $root=Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) ('OsamkaOS-performance-'+[Guid]::NewGuid().ToString('N'))
 $acl=New-Object System.Security.AccessControl.DirectorySecurity
 $acl.SetAccessRuleProtection($true,$false)
+$acl.SetOwner([System.Security.Principal.SecurityIdentifier]::new('S-1-5-32-544'))
 foreach ($sid in @('S-1-5-18','S-1-5-32-544')) {
     $identity=[System.Security.Principal.SecurityIdentifier]::new($sid)
     $rule=[System.Security.AccessControl.FileSystemAccessRule]::new($identity,[System.Security.AccessControl.FileSystemRights]::FullControl,([System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [System.Security.AccessControl.InheritanceFlags]::ObjectInherit),[System.Security.AccessControl.PropagationFlags]::None,[System.Security.AccessControl.AccessControlType]::Allow)
@@ -193,7 +221,7 @@ foreach ($entry in $changes) {
     try {
         if (-not (EqualState (Snapshot $entry.name) $entry.before)) {throw 'Setting changed since snapshot.'}
         switch ($entry.name) {
-            'pagefile' {if (-not $entry.before.automatic) {SetAutomaticPagefile $true}}
+            'pagefile' {if ($manualPagefile) {WriteCustomPagefile $PagefileInitialMB $PagefileMaximumMB} elseif (-not $entry.before.automatic) {SetAutomaticPagefile $true}}
             'compression' {if (-not $entry.before) {SetCompression $true}}
             'scheduling' {WritePriority ([pscustomobject]@{exists=$true;value=38})}
             'power' {
@@ -204,7 +232,7 @@ foreach ($entry in $changes) {
         }
         $entry.after=Snapshot $entry.name
         $ok=switch ($entry.name) {
-            'pagefile' {$entry.after.automatic}
+            'pagefile' {if ($manualPagefile) {-not $entry.after.automatic -and $entry.after.exists -and @($entry.after.values).Count -eq 1 -and $entry.after.values[0] -eq "$systemDrive\pagefile.sys $PagefileInitialMB $PagefileMaximumMB"} else {$entry.after.automatic}}
             'compression' {$entry.after -eq $true}
             'scheduling' {$entry.after.exists -and $entry.after.value -eq 38}
             'power' {$entry.after -eq $journal.createdPlan}
