@@ -7,6 +7,8 @@
 #include <string>
 #include <array>
 #include <algorithm>
+#include <uxtheme.h>
+#pragma comment(lib, "uxtheme.lib")
 #include <objidl.h>
 #include <gdiplus.h>
 #include <d2d1.h>
@@ -41,7 +43,7 @@ constexpr UINT_PTR transitionTimer=17;
 ULONGLONG transitionStart=0;
 
 int page=0;
-bool pro=false,updates=true;
+bool pro=false,updates=false;
 std::wstring username,isoPath;
 bool usb=false;
 HANDLE deploymentProcess=nullptr;
@@ -49,6 +51,9 @@ constexpr UINT_PTR deploymentTimer=18;
 DWORD deploymentExit=STILL_ACTIVE;
 bool deploymentAttempted=false;
 bool deploymentComplete=false;
+int sidebarWidth=300, contentX=320, contentRight=900, controlsY=285, contentBottom=560;
+int headingY=95,headingBottom=155,descriptionY=165;
+int fontPx=20,smallPx=17,headlinePx=42;
 const wchar_t* titles[]={L"Witaj w OsamkaOS",L"Wybierz system",L"Konto lokalne",L"Optymalizacja",L"Weryfikacja",L"Control i personalizacja",L"Zakończenie"};
 const wchar_t* descriptions[]={L"Windows 10 22H2 | x64 | Gaming Edition\nWydajność. Minimalizm. Kontrola.",L"Wybierz oryginalny obraz ISO, edycję i aktualizacje.\nOpcja USB przygotuje pusty pendrive FAT32.",L"Podaj preferowaną nazwę konta lokalnego.\nNazwa zostanie przekazana do konfiguratora po OOBE. Hasło nie jest zapisywane.",L"Wybierz modyfikacje obrazu i konfigurator pierwszego logowania.\nRAM, CPU, zasilanie i prywatność skonfigurujesz po instalacji.",L"Stan budowania obrazu oraz przygotowania nośnika.",L"OsamkaOS Control: raporty, przywracanie i personalizacja.\nChrome, OneDrive, Edge, BitLocker oraz profil wydajności są dostępne w konfiguratorze po instalacji.",L"Przygotowanie zakończone. Oryginalny ISO zachowano.\nPoniżej podsumowanie i dalsze kroki."};
 void releaseTarget(){renderBitmap.Reset();renderBrush.Reset();renderTarget.Reset();}
@@ -58,7 +63,7 @@ void initializeRenderer(){
  if(FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,d2dFactory.GetAddressOf())))return;
  if(FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,__uuidof(IDWriteFactory),reinterpret_cast<IUnknown**>(writeFactory.GetAddressOf()))))return;
  auto format=[](float size,DWRITE_FONT_WEIGHT weight,ComPtr<IDWriteTextFormat>& out){return writeFactory->CreateTextFormat(L"Segoe UI",nullptr,weight,DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,size,L"pl-PL",out.GetAddressOf());};
- if(FAILED(format(20,DWRITE_FONT_WEIGHT_NORMAL,textNormal))||FAILED(format(42,DWRITE_FONT_WEIGHT_BOLD,textHeadline))||FAILED(format(17,DWRITE_FONT_WEIGHT_NORMAL,textSmall))){releaseRenderer();return;}
+ if(FAILED(format(static_cast<float>(fontPx),DWRITE_FONT_WEIGHT_NORMAL,textNormal))||FAILED(format(static_cast<float>(headlinePx),DWRITE_FONT_WEIGHT_BOLD,textHeadline))||FAILED(format(static_cast<float>(smallPx),DWRITE_FONT_WEIGHT_NORMAL,textSmall))){releaseRenderer();return;}
 }
 bool ensureTarget(){
  if(!d2dFactory||!textNormal||!textHeadline||!textSmall)return false;
@@ -98,10 +103,10 @@ void paintBackground(HDC dc,const RECT& r){
   g.DrawImage(background.get(),(w-iw)/2,(h-ih)/2,iw,ih);
  }
  Gdiplus::SolidBrush veil(Gdiplus::Color(72,5,9,22));g.FillRectangle(&veil,0,0,w,h);
- Gdiplus::SolidBrush sidebar(Gdiplus::Color(225,9,14,30));g.FillRectangle(&sidebar,0,0,w/3-20,h);
- Gdiplus::SolidBrush panel(Gdiplus::Color(page==0?145:225,9,14,30));g.FillRectangle(&panel,w/3-10,96,w-w/3-14,h-110);
- Gdiplus::SolidBrush line(Gdiplus::Color(255,57,198,255));g.FillRectangle(&line,0,0,w/3-20,4);
- const int track=w-w/3-48;g.FillRectangle(&line,w/3,h-16,track*(page+1)/7,3);
+ Gdiplus::SolidBrush sidebar(Gdiplus::Color(225,9,14,30));g.FillRectangle(&sidebar,0,0,sidebarWidth,h);
+ Gdiplus::SolidBrush panel(Gdiplus::Color(page==0?145:225,9,14,30));g.FillRectangle(&panel,sidebarWidth,headingY-10,w-sidebarWidth-8,h-headingY-12);
+ Gdiplus::SolidBrush line(Gdiplus::Color(255,57,198,255));g.FillRectangle(&line,0,0,sidebarWidth,4);
+ const int track=w-contentX-20;g.FillRectangle(&line,contentX,h-16,track*(page+1)/7,3);
 }
 void startTransition(HWND w){BOOL enabled=TRUE;SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&enabled,0);if(!enabled)return;transitionStart=GetTickCount64();if(!SetTimer(w,transitionTimer,16,nullptr))transitionStart=0;}
 void visible(HWND h,bool show){ShowWindow(h,show?SW_SHOW:SW_HIDE);}
@@ -120,13 +125,24 @@ void refresh(HWND w){
  SetWindowTextW(nextButton,page==6?L"Zamknij":page==3?L"Rozpocznij":L"Dalej >");
  InvalidateRect(w,nullptr,TRUE);
 }
+void geometry(HWND w){
+ RECT r{};GetClientRect(w,&r);
+ const int ww=static_cast<int>(r.right),hh=static_cast<int>(r.bottom);
+ sidebarWidth=std::clamp(ww/3,180,360);
+ contentX=sidebarWidth+16;contentRight=ww-20;
+ headingY=hh<720?62:100;headingBottom=headingY+(hh<720?52:72);
+ descriptionY=headingBottom+8;
+ controlsY=std::max(descriptionY+76,hh*41/100);
+ contentBottom=hh-82;
+}
 void layout(HWND w){
  RECT r{};GetClientRect(w,&r);
- int x=r.right/3,y=std::max(285,static_cast<int>(r.bottom)*43/100), width=r.right-x-48;
- MoveWindow(closeButton,r.right-100,18,80,40,TRUE);
- MoveWindow(backButton,x,r.bottom-76,140,48,TRUE);
- MoveWindow(nextButton,r.right-210,r.bottom-76,162,48,TRUE);
- int row=std::max(24,std::min(40,(static_cast<int>(r.bottom)-y-100)/6-4));
+ geometry(w);
+ int x=contentX,y=controlsY,width=std::max(1,contentRight-x);
+ MoveWindow(closeButton,r.right-110,12,90,36,TRUE);
+ MoveWindow(backButton,x,r.bottom-66,std::min(140,width/2-5),42,TRUE);
+ MoveWindow(nextButton,contentRight-std::min(162,width/2-5),r.bottom-66,std::min(162,width/2-5),42,TRUE);
+ int row=std::clamp((contentBottom-y-20)/5-4,24,40);
  const int actionWidth=std::min(145,width/4);
  MoveWindow(isoBox,x,y,width-2*actionWidth-12,row,TRUE);
  MoveWindow(browseButton,x+width-2*actionWidth-6,y,actionWidth,row,TRUE);
@@ -140,15 +156,20 @@ void layout(HWND w){
  MoveWindow(usbButton,x,y+4*(row+4),width/2-8,row,TRUE);
  MoveWindow(usbHelpButton,x+width/2,y+4*(row+4),width/2-8,row,TRUE);
  MoveWindow(buildButton,x,y+5*(row+4),width,row,TRUE);
- MoveWindow(userBox,x,y,width,40,TRUE);
- MoveWindow(debloatButton,x,y,width,40,TRUE);
- MoveWindow(xboxButton,x,y+44,width,40,TRUE);
- MoveWindow(firstLogonButton,x,y+88,width,40,TRUE);
- MoveWindow(controlButton,x,y,width,44,TRUE);
+ MoveWindow(userBox,x,y,width,row,TRUE);
+ MoveWindow(debloatButton,x,y,width,row,TRUE);
+ MoveWindow(xboxButton,x,y+row+4,width,row,TRUE);
+ MoveWindow(firstLogonButton,x,y+2*(row+4),width,row,TRUE);
+ MoveWindow(controlButton,x,y,width,row,TRUE);
 }
 HWND child(HWND w,const wchar_t* cls,const wchar_t* name,DWORD style,int id){
  HWND h=CreateWindowExW(0,cls,name,WS_CHILD|WS_TABSTOP|style,0,0,0,0,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),GetModuleHandleW(nullptr),nullptr);
- if(h)SendMessageW(h,WM_SETFONT,reinterpret_cast<WPARAM>(font),TRUE);return h;
+ if(h){
+  SendMessageW(h,WM_SETFONT,reinterpret_cast<WPARAM>(font),TRUE);
+  // Standard themed checkbox/radio labels can be black on our dark background.
+  if((style&BS_TYPEMASK)==BS_AUTOCHECKBOX||(style&BS_TYPEMASK)==BS_AUTORADIOBUTTON)SetWindowTheme(h,L"",L"");
+ }
+ return h;
 }
 bool selectIso(HWND w){
  wchar_t path[32768]{};
@@ -228,16 +249,19 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
  switch(m){
  case WM_CREATE:{
   brush=CreateSolidBrush(bg);
-  initializeRenderer();loadBackground();
-  font=CreateFontW(-20,0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
-  headline=CreateFontW(-42,0,0,0,FW_BOLD,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
-  smallFont=CreateFontW(-17,0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
+  RECT client{};GetClientRect(w,&client);
+  const bool compact=client.right<1100||client.bottom<720;
+  fontPx=compact?16:20;smallPx=compact?14:17;headlinePx=compact?28:42;
+  geometry(w);initializeRenderer();loadBackground();
+  font=CreateFontW(-fontPx,0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
+  headline=CreateFontW(-headlinePx,0,0,0,FW_BOLD,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
+  smallFont=CreateFontW(-smallPx,0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
   nextButton=child(w,L"BUTTON",L"Dalej >",BS_OWNERDRAW,nextId);
   backButton=child(w,L"BUTTON",L"Wstecz",BS_OWNERDRAW,backId);
   closeButton=child(w,L"BUTTON",L"Anuluj",BS_OWNERDRAW,closeId);
   homeButton=child(w,L"BUTTON",L"Windows 10 Home",BS_AUTORADIOBUTTON|WS_GROUP,homeId);
   proButton=child(w,L"BUTTON",L"Windows 10 Pro",BS_AUTORADIOBUTTON,proId);
-  updateButton=child(w,L"BUTTON",L"Zainstaluj z aktualizacjami",BS_AUTOCHECKBOX|WS_GROUP,updateId);
+  updateButton=child(w,L"BUTTON",L"Integruj aktualizacje (wymaga planu ESU)",BS_AUTOCHECKBOX|WS_GROUP,updateId);
   userBox=child(w,L"EDIT",L"",WS_BORDER|ES_AUTOHSCROLL,userId);
   infoButton=child(w,L"BUTTON",L"Katalog LCU",BS_OWNERDRAW,infoId);
   isoBox=child(w,L"EDIT",L"Wybierz pobrany plik ISO",WS_BORDER|ES_READONLY|ES_AUTOHSCROLL,isoId);
@@ -258,7 +282,8 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
   if(!isoBox||!browseButton||!inspectButton||!buildButton||!usbButton||!usbHelpButton||!downloadButton||!netButton)return -1;
   if(!nextButton||!backButton||!closeButton||!homeButton||!proButton||!updateButton||!userBox||!infoButton)return -1;
   SendMessageW(homeButton,BM_SETCHECK,BST_CHECKED,0);
-  SendMessageW(updateButton,BM_SETCHECK,BST_CHECKED,0);
+  SendMessageW(updateButton,BM_SETCHECK,BST_UNCHECKED,0);
+  SendMessageW(usbButton,BM_SETCHECK,BST_CHECKED,0);
   SendMessageW(userBox,EM_SETLIMITTEXT,20,0);
   layout(w);refresh(w);return 0;
  }
@@ -290,21 +315,21 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
   HDC mem=CreateCompatibleDC(screen);HBITMAP bitmap=mem?CreateCompatibleBitmap(screen,r.right,r.bottom):nullptr;
   HGDIOBJ oldBitmap=bitmap?SelectObject(mem,bitmap):nullptr;HDC dc=bitmap?mem:screen;
   auto drawSceneText=[&](auto&& drawText){
-  int x=r.right/3;
-  drawText({32,32,x-12,96},L"OSAMKAOS",headline,accent);
-  drawText({32,100,x-12,140},L"SETUP / 0.1.0 ALPHA",smallFont,fg);
-  const int step=std::max(32,std::min(54,(static_cast<int>(r.bottom)-200)/7));
-  for(int i=0;i<7;++i){auto label=std::wstring(L"0")+std::to_wstring(i+1)+L"  "+titles[i];drawText({32,165+i*step,x-26,165+(i+1)*step},label.c_str(),smallFont,i==page?accent:(i<page?RGB(142,176,194):fg));}
+  int x=contentX;
+  drawText({12,16,sidebarWidth-8,68},L"OSAMKAOS",headline,accent);
+  drawText({12,72,sidebarWidth-8,105},L"SETUP / 0.1.0 ALPHA",smallFont,fg);
+  const int step=std::max(38,std::min(54,(static_cast<int>(r.bottom)-130)/7));
+  for(int i=0;i<7;++i){auto label=std::wstring(L"0")+std::to_wstring(i+1)+L"  "+titles[i];drawText({12,115+i*step,sidebarWidth-8,115+(i+1)*step},label.c_str(),smallFont,i==page?accent:(i<page?RGB(142,176,194):fg));}
   int offset=transitionStart?static_cast<int>(12*(180-std::min<ULONGLONG>(180,GetTickCount64()-transitionStart))/180):0;
-  drawText({x+offset,115,r.right-48,190},titles[page],headline,fg);
-  drawText({x,200,r.right-48,page==1?std::max(285,static_cast<int>(r.bottom)*43/100):static_cast<int>(r.bottom/2)},descriptions[page],page==1?smallFont:font,fg);
+  drawText({x+offset,headingY,contentRight,headingBottom},titles[page],headline,fg);
+  drawText({x,descriptionY,contentRight,controlsY-6},descriptions[page],smallFont,fg);
   if(page==4){
    std::wstring state=deploymentProcess?L"Trwa przygotowanie. Szczegóły w oknie PowerShell.":deploymentComplete?L"Proces zakończony poprawnie. Rozruch i instalacja pozostają niezweryfikowane.":deploymentAttempted?L"Proces przerwany lub zakończony błędem. Kod: "+std::to_wstring(deploymentExit)+L". Wróć i sprawdź raporty.":L"Nie rozpoczęto budowania.";
-   drawText({x,r.bottom/2,r.right-48,r.bottom-90},state.c_str(),font,accent);
+   drawText({x,controlsY,contentRight,contentBottom},state.c_str(),font,accent);
   }
   if(page==6){
    auto plan=std::wstring(L"Windows 10 22H2 ")+(pro?L"Pro":L"Home")+L" x64\nKonto docelowe: "+username+L"\nAktualizacje: "+(updates?L"przekazano do integracji":L"bez integracji")+L"\n"+(usb?L"ESD-USB przygotowany. Uruchom komputer z USB w trybie UEFI.":L"Obraz WIM przygotowany. Utwórz nośnik przed instalacją.")+L"\nPo instalacji: konto, optymalizacja i Control.\nRozruch i końcowy stan Windows wymagają potwierdzenia.";
-   drawText({x,r.bottom/2,r.right-48,r.bottom-90},plan.c_str(),smallFont,accent);
+   drawText({x,controlsY,contentRight,contentBottom},plan.c_str(),smallFont,accent);
   }
 
   };
@@ -315,10 +340,10 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
    if(renderBitmap){auto size=renderBitmap->GetSize();const float k=std::max(wpx/size.width,hpx/size.height);const float iw=size.width*k,ih=size.height*k;renderTarget->DrawBitmap(renderBitmap.Get(),D2D1::RectF((wpx-iw)/2,(hpx-ih)/2,(wpx+iw)/2,(hpx+ih)/2));}
    auto fill=[](float l,float t,float rr,float b,D2D1_COLOR_F color){if(rr<=l||b<=t)return;renderBrush->SetColor(color);renderTarget->FillRectangle(D2D1::RectF(l,t,rr,b),renderBrush.Get());};
    fill(0,0,wpx,hpx,D2D1::ColorF(5.0f/255,9.0f/255,22.0f/255,72.0f/255));
-   fill(0,0,wpx/3-20,hpx,D2D1::ColorF(9.0f/255,14.0f/255,30.0f/255,225.0f/255));
-   fill(wpx/3-10,96,wpx-24,hpx-14,D2D1::ColorF(9.0f/255,14.0f/255,30.0f/255,page==0?145.0f/255:225.0f/255));
-   fill(0,0,wpx/3-20,4,D2D1::ColorF(57.0f/255,198.0f/255,1.0f));
-   fill(wpx/3,hpx-16,wpx/3+(wpx-wpx/3-48)*(page+1)/7,hpx-13,D2D1::ColorF(57.0f/255,198.0f/255,1.0f));
+   fill(0,0,static_cast<float>(sidebarWidth),hpx,D2D1::ColorF(9.0f/255,14.0f/255,30.0f/255,225.0f/255));
+   fill(static_cast<float>(sidebarWidth),static_cast<float>(headingY-10),wpx-8,hpx-14,D2D1::ColorF(9.0f/255,14.0f/255,30.0f/255,page==0?145.0f/255:225.0f/255));
+   fill(0,0,static_cast<float>(sidebarWidth),4,D2D1::ColorF(57.0f/255,198.0f/255,1.0f));
+   fill(static_cast<float>(contentX),hpx-16,contentX+(wpx-contentX-20)*(page+1)/7,hpx-13,D2D1::ColorF(57.0f/255,198.0f/255,1.0f));
    drawSceneText([&](RECT rc,const wchar_t* value,HFONT fontHandle,COLORREF color){
     if(rc.right<=rc.left||rc.bottom<=rc.top)return;
     auto* fmt=fontHandle==headline?textHeadline.Get():fontHandle==smallFont?textSmall.Get():textNormal.Get();
@@ -334,7 +359,7 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
  case WM_COMMAND:if(HIWORD(wp)==BN_CLICKED){
   switch(LOWORD(wp)){
   case closeId:SendMessageW(w,WM_CLOSE,0,0);return 0;
-  case backId:if(page>0){--page;startTransition(w);}refresh(w);return 0;
+  case backId:if(deploymentProcess||(page==4&&deploymentComplete))return 0;if(page>0){--page;startTransition(w);}refresh(w);return 0;
   case browseId:selectIso(w);return 0;
   case inspectId:inspectIso(w);return 0;
   case updateId:refresh(w);return 0;
@@ -349,6 +374,7 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
   }
   case infoId:ShellExecuteW(w,L"open",L"https://catalog.update.microsoft.com/ScopedViewInline.aspx?updateid=a368a53d-af28-419a-ad82-bb5fa8017069",nullptr,nullptr,SW_SHOWNORMAL);return 0;
   case nextId:
+   if(deploymentProcess)return 0;
    if(page==6){DestroyWindow(w);return 0;}
    if(page==1){if(!validIso()){MessageBoxW(w,L"Najpierw wybierz istniejący plik ISO. Pełna weryfikacja SHA-256 nastąpi przed budową obrazu.",L"OsamkaOS",MB_OK|MB_ICONWARNING);return 0;}usb=SendMessageW(usbButton,BM_GETCHECK,0,0)==BST_CHECKED;pro=SendMessageW(proButton,BM_GETCHECK,0,0)==BST_CHECKED;updates=SendMessageW(updateButton,BM_GETCHECK,0,0)==BST_CHECKED;}
    if(page==2){wchar_t name[21]{};GetWindowTextW(userBox,name,21);if(!validName(name)){MessageBoxW(w,L"Wprowadź poprawną nazwę konta (1–20 znaków).",L"OsamkaOS",MB_OK|MB_ICONWARNING);return 0;}username=name;}
@@ -370,7 +396,8 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int){
  struct Cleanup{HRESULT comResult;~Cleanup(){releaseRenderer();background.reset();if(gdipToken)Gdiplus::GdiplusShutdown(gdipToken);if(SUCCEEDED(comResult))CoUninitialize();}} cleanup{comResult};
  WNDCLASSW cls{};cls.hInstance=instance;cls.lpfnWndProc=proc;cls.hCursor=LoadCursorW(nullptr,IDC_ARROW);cls.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(101));cls.lpszClassName=L"OsamkaOSV2";
  if(!RegisterClassW(&cls))return 1;
- HWND w=CreateWindowExW(WS_EX_APPWINDOW,cls.lpszClassName,L"OsamkaOS Setup",WS_POPUP|WS_CLIPCHILDREN,0,0,GetSystemMetrics(SM_CXSCREEN),GetSystemMetrics(SM_CYSCREEN),nullptr,nullptr,instance,nullptr);
+ RECT work{};if(!SystemParametersInfoW(SPI_GETWORKAREA,0,&work,0))return 2;
+ HWND w=CreateWindowExW(WS_EX_APPWINDOW,cls.lpszClassName,L"OsamkaOS Setup",WS_POPUP|WS_CLIPCHILDREN,work.left,work.top,work.right-work.left,work.bottom-work.top,nullptr,nullptr,instance,nullptr);
  if(!w)return 2;
  ShowWindow(w,SW_SHOW);UpdateWindow(w);MSG msg{};
  while(GetMessageW(&msg,nullptr,0,0)>0){if(!IsDialogMessageW(w,&msg)){TranslateMessage(&msg);DispatchMessageW(&msg);}}
