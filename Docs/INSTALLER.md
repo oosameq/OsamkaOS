@@ -137,3 +137,8 @@ The O&O binary remains separately obtained under its EULA. The vendor documentat
 ## Virtual memory
 
 The first-logon performance sequence accepts AUTO (Windows-managed paging), CUSTOM (initial and maximum size in MiB), or Enter (leave unchanged). Custom sizing is bounded to 256–262144 MiB, replaces the configured paging-file layout with a single pagefile on the system drive, and requires free space for the requested maximum plus a 2 GiB reserve. The performance journal records the previous state; Control restores that state when the current configuration still matches the recorded target. For automatic management, verification checks the management mode rather than an exact OS-selected file layout. Restart to apply and verify effective paging behavior. Manual sizing is not a guaranteed gaming performance improvement.
+
+
+## Gaming Control GUI refinement (experimental branch)
+
+Start-GamingControl.ps1 is a fullscreen WPF launcher for the existing verified-scope modules. It checks Windows version and intended local account, provides pages for RAM/CPU/power, apps, privacy, diagnostics and Control, and runs fixed modules in separate console windows retaining their confirmation prompts. It reports process exit, not successful settings verification. The existing full console sequence remains available. RunOnce stages the GUI, Control opens it on demand, and the native setup uses the full monitor bounds. Windows Features, Game Mode and startup settings open native Windows interfaces; no automatic feature removal, game benchmarks, background-service removal or all-disk wipe is implemented. No UI runtime or Windows installation tests have been performed. The user must verify reports and keep backups.

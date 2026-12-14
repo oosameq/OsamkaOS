@@ -235,8 +235,8 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
    case refreshId:refresh();return 0;
    case restoreId:restore(w);return 0;
    case configureId:
-    if(module(L"Start-FirstLogon.ps1").parent_path()!=windowsDir/L"OsamkaOS"){notify(w,L"Konfigurator w GUI wymaga zainstalowanego pakietu FirstLogon. W trybie przenośnym uruchom zaufany skrypt ręcznie.");return 0;}
-    runScript(w,L"Start-FirstLogon.ps1",false,L" -Manual");return 0;
+    if(module(L"Start-GamingControl.ps1").parent_path()!=windowsDir/L"OsamkaOS"){notify(w,L"Konfigurator w GUI wymaga zainstalowanego pakietu FirstLogon. W trybie przenośnym uruchom zaufany skrypt ręcznie.");return 0;}
+    runScript(w,L"Start-GamingControl.ps1",false,L" -Manual");return 0;
    case wallpaperId:launch(w,L"open",L"ms-settings:personalization-background");return 0;
    case themeId:launch(w,L"open",L"ms-settings:themes");return 0;
    case visualId:launch(w,L"open",(windowsDir/L"System32"/L"SystemPropertiesPerformance.exe").wstring());return 0;

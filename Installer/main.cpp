@@ -122,7 +122,7 @@ void refresh(HWND w){
  visible(userBox,page==2);EnableWindow(backButton,page>0&&!deploymentProcess&&!(page==4&&deploymentComplete));
  EnableWindow(closeButton,!deploymentProcess);
  EnableWindow(nextButton,!deploymentProcess&&(page!=4||deploymentComplete));
- SetWindowTextW(nextButton,page==6?L"Zamknij":page==3?L"Rozpocznij":L"Dalej >");
+ SetWindowTextW(nextButton,page==6?L"Zamknij":page==0?L"Rozpocznij >":page==3?L"Buduj obraz >":L"Dalej >");
  InvalidateRect(w,nullptr,TRUE);
 }
 void geometry(HWND w){
@@ -317,7 +317,7 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
   auto drawSceneText=[&](auto&& drawText){
   int x=contentX;
   drawText({12,16,sidebarWidth-8,68},L"OSAMKAOS",headline,accent);
-  drawText({12,72,sidebarWidth-8,105},L"SETUP / 0.1.0 ALPHA",smallFont,fg);
+  drawText({12,72,sidebarWidth-8,105},L"GAMING / SETUP ALPHA",smallFont,fg);
   const int step=std::max(38,std::min(54,(static_cast<int>(r.bottom)-130)/7));
   for(int i=0;i<7;++i){auto label=std::wstring(L"0")+std::to_wstring(i+1)+L"  "+titles[i];drawText({12,115+i*step,sidebarWidth-8,115+(i+1)*step},label.c_str(),smallFont,i==page?accent:(i<page?RGB(142,176,194):fg));}
   int offset=transitionStart?static_cast<int>(12*(180-std::min<ULONGLONG>(180,GetTickCount64()-transitionStart))/180):0;
@@ -396,7 +396,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int){
  struct Cleanup{HRESULT comResult;~Cleanup(){releaseRenderer();background.reset();if(gdipToken)Gdiplus::GdiplusShutdown(gdipToken);if(SUCCEEDED(comResult))CoUninitialize();}} cleanup{comResult};
  WNDCLASSW cls{};cls.hInstance=instance;cls.lpfnWndProc=proc;cls.hCursor=LoadCursorW(nullptr,IDC_ARROW);cls.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(101));cls.lpszClassName=L"OsamkaOSV2";
  if(!RegisterClassW(&cls))return 1;
- RECT work{};if(!SystemParametersInfoW(SPI_GETWORKAREA,0,&work,0))return 2;
+ POINT origin{0,0};MONITORINFO monitor{};monitor.cbSize=sizeof(monitor);if(!GetMonitorInfoW(MonitorFromPoint(origin,MONITOR_DEFAULTTOPRIMARY),&monitor))return 2;RECT work=monitor.rcMonitor;
  HWND w=CreateWindowExW(WS_EX_APPWINDOW,cls.lpszClassName,L"OsamkaOS Setup",WS_POPUP|WS_CLIPCHILDREN,work.left,work.top,work.right-work.left,work.bottom-work.top,nullptr,nullptr,instance,nullptr);
  if(!w)return 2;
  ShowWindow(w,SW_SHOW);UpdateWindow(w);MSG msg{};

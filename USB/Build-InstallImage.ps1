@@ -93,7 +93,7 @@ try {
         $payload=Join-Path $mount 'Windows\OsamkaOS'
         if (Test-Path -LiteralPath $payload) {throw 'Unexpected existing first-logon payload.'}
         $sourceDir=Join-Path (Split-Path $PSScriptRoot -Parent) 'Optimization'
-        $names=@('Start-FirstLogon.ps1','Set-PerformanceProfile.ps1','Set-UserProfile.ps1','WinUtil-LICENSE.txt','Remove-SupportedApplication.ps1','Manage-BitLocker.ps1','Install-Chrome.ps1','New-OsamkaLocalUser.ps1','Compare-OOProfile.ps1','Install-OsamkaUpdate.ps1','Verify-InstalledSystem.ps1','FIRST-LOGON-README.txt')
+        $names=@('Start-FirstLogon.ps1','Start-GamingControl.ps1','Set-PerformanceProfile.ps1','Set-UserProfile.ps1','WinUtil-LICENSE.txt','Remove-SupportedApplication.ps1','Manage-BitLocker.ps1','Install-Chrome.ps1','New-OsamkaLocalUser.ps1','Compare-OOProfile.ps1','Install-OsamkaUpdate.ps1','Verify-InstalledSystem.ps1','FIRST-LOGON-README.txt')
         # Users can read the installed scripts but only administrators/SYSTEM can modify them.
         $acl=New-Object System.Security.AccessControl.DirectorySecurity
         $acl.SetAccessRuleProtection($true,$false)
@@ -140,7 +140,7 @@ try {
             try {
                 if ($once.GetValueNames() -contains 'OsamkaOS.FirstLogon') {throw 'Unexpected existing OsamkaOS RunOnce value.'}
                 # No ! prefix: Windows removes this value before executing it.
-                $command='"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NoExit -File "%SystemRoot%\OsamkaOS\Start-FirstLogon.ps1"'
+                $command='"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -STA -WindowStyle Hidden -File "%SystemRoot%\OsamkaOS\Start-GamingControl.ps1"'
                 if ($command.Length -gt 260) {throw 'RunOnce command too long.'}
                 $once.SetValue('OsamkaOS.FirstLogon',$command,[Microsoft.Win32.RegistryValueKind]::ExpandString)
                 if ($once.GetValue('OsamkaOS.FirstLogon',$null,[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames) -cne $command) {throw 'RunOnce write did not verify.'}
