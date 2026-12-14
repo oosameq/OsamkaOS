@@ -41,14 +41,15 @@ if($Action -eq 'Install'){
         }
         $principal=New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
         $quick=New-ScheduledTaskTrigger -Daily -At '00:00'
-        $repeat=New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 30) -RepetitionDuration (New-TimeSpan -Days 1)
+        $repeat=New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5) -RepetitionDuration (New-TimeSpan -Days 1)
         $quick.Repetition=$repeat.Repetition
         $qs=New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable -Priority 7 -ExecutionTimeLimit (New-TimeSpan -Minutes 5) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-        $repair=New-ScheduledTaskTrigger -Weekly -DaysOfWeek Sunday -At '03:00'
+        $repair=New-ScheduledTaskTrigger -Daily -At '00:02'
+        $repair.Repetition=$repeat.Repetition
         $rs=New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable -RunOnlyIfIdle -IdleDuration (New-TimeSpan -Minutes 15) -IdleWaitTimeout (New-TimeSpan -Hours 12) -DontStopOnIdleEnd -DontStopIfGoingOnBatteries -Priority 8 -ExecutionTimeLimit ([TimeSpan]::Zero)
-        Register-ScheduledTask -TaskPath '\' -TaskName $names[0] -Action (New-ScheduledTaskAction -Execute $ps -Argument (TaskArgs 'Monitor')) -Trigger $quick -Settings $qs -Principal $principal -Description 'Lightweight OsamkaOS health inventory every 30 minutes.' | Out-Null
+        Register-ScheduledTask -TaskPath '\' -TaskName $names[0] -Action (New-ScheduledTaskAction -Execute $ps -Argument (TaskArgs 'Monitor')) -Trigger $quick -Settings $qs -Principal $principal -Description 'Lightweight OsamkaOS health inventory every 5 minutes.' | Out-Null
         $created+=$names[0]
-        Register-ScheduledTask -TaskPath '\' -TaskName $names[1] -Action (New-ScheduledTaskAction -Execute $ps -Argument (TaskArgs 'Repair')) -Trigger $repair -Settings $rs -Principal $principal -Description 'Weekly idle DISM/SFC repair, no automatic restart.' | Out-Null
+        Register-ScheduledTask -TaskPath '\' -TaskName $names[1] -Action (New-ScheduledTaskAction -Execute $ps -Argument (TaskArgs 'Repair')) -Trigger $repair -Settings $rs -Principal $principal -Description 'Idle repair queue checked every 5 minutes; targeted SFC on changes, weekly full maintenance.' | Out-Null
         $created+=$names[1]
         Start-ScheduledTask -TaskPath '\' -TaskName $names[0]
         Write-Host "Installed: $root"

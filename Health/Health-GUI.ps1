@@ -8,8 +8,8 @@ Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
   <StackPanel><TextBlock Text="OSAMKAOS / HEALTH" Foreground="#63D7FF" FontSize="30" FontWeight="Bold"/><TextBlock Text="Automatyczna diagnostyka i konserwacja Windows 10" Foreground="#A1B8CE" Margin="0,4,0,20"/></StackPanel>
   <Grid Grid.Row="1"><Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
    <StackPanel Margin="0,0,16,0">
-    <TextBlock Text="MONITOR CO 30 MINUT" Foreground="#63D7FF" FontSize="13" FontWeight="Bold"/>
-    <TextBlock Text="Naprawa raz w tygodniu, w bezczynnosci" TextWrapping="Wrap" Foreground="#A1B8CE" Margin="0,6,0,12"/>
+    <TextBlock Text="MONITOR CO 5 MINUT" Foreground="#63D7FF" FontSize="13" FontWeight="Bold"/>
+    <TextBlock Text="Reakcja na zmiany plikow systemowych; naprawy w bezczynnosci" TextWrapping="Wrap" Foreground="#A1B8CE" Margin="0,6,0,12"/>
     <Button x:Name="Install" Content="Zainstaluj automatyke"/><Button x:Name="ScanNow" Content="Diagnostyka teraz"/><Button x:Name="Disable" Content="Wstrzymaj przyszle kontrole"/><Button x:Name="Enable" Content="Wznow automatyke"/><Button x:Name="Uninstall" Content="Usun zadania automatyczne"/><Button x:Name="Refresh" Content="Odswiez stan"/>
    </StackPanel>
    <TextBox Grid.Column="1" x:Name="Report" Background="#101E31" Foreground="#E8F3FF" BorderBrush="#2B4965" Padding="12" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" FontSize="13"/>
@@ -41,7 +41,7 @@ function Refresh {
         }
     }
     $report.Text=$text -join ([Environment]::NewLine+[Environment]::NewLine)
-    $status.Text='Ostatnie raporty; status nie gwarantuje braku wszystkich bledow. Nie ma procesu monitorujacego po zamknieciu okna.'
+    $status.Text='Ostatnie raporty; status nie gwarantuje braku wszystkich bledow. Automatyczne kontrole dzialaja po zamknieciu okna.'
 }
 function Manage([string]$Action) {
     try{

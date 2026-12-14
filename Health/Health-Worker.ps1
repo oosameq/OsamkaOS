@@ -8,6 +8,56 @@ $os=Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
 if ($os.CurrentBuildNumber -ne '19045' -or $os.DisplayVersion -ne '22H2' -or (Test-Path 'HKLM:\SYSTEM\CurrentControlSet\Control\MiniNT')) {throw 'Expected installed Windows 10 22H2.'}
 $r=[ordered]@{schema=1;mode=$Mode;startUtc=[DateTime]::UtcNow.ToString('o');endUtc=$null;status='running';checks=@()}
 $p=Join-Path $root ("Last-$Mode.json")
+function ReadPrevious([string]$Path) {
+    if(-not (Test-Path -LiteralPath $Path -PathType Leaf)){return $null}
+    $f=Get-Item -LiteralPath $Path
+    if($f.Length -gt 256KB -or ($f.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Invalid prior report.'}
+    Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json
+}
+$previous=ReadPrevious $p
+$r.changeToken=$null
+$r.attemptedToken=$null
+$r.lastAttemptUtc=$null
+$r.lastFullAttemptUtc=$null
+$requested=$false
+$fullDue=$false
+$changed=@()
+if($Mode -eq 'Monitor'){
+    # Fixed protected-system file list only. A changed hash is a trigger, not proof of corruption.
+    $files=@('ntoskrnl.exe','kernel32.dll','kernelbase.dll','ntdll.dll','user32.dll','advapi32.dll','winload.efi','services.exe')
+    $snapshot=@(foreach($name in $files){
+        $file=Join-Path ([Environment]::SystemDirectory) $name
+        try{
+            $item=Get-Item -LiteralPath $file -ErrorAction Stop
+            if($item.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Unexpected reparse point.'}
+            [pscustomobject]@{name=$name;hash=(Get-FileHash -LiteralPath $file -Algorithm SHA256 -ErrorAction Stop).Hash;state='read'}
+        }catch{
+            [pscustomobject]@{name=$name;hash=$null;state='unavailable'}
+        }
+    })
+    $r.snapshot=$snapshot
+    $r.changeToken=$previous.changeToken
+    foreach($item in $snapshot){
+        $old=@($previous.snapshot | Where-Object name -eq $item.name)
+        if(($old.Count -eq 1 -and ($old[0].hash -ne $item.hash -or $old[0].state -ne $item.state)) -or ($old.Count -eq 0 -and $item.state -ne 'read')){$changed+=$item.name}
+    }
+    if($changed.Count){$r.changeToken=[Guid]::NewGuid().ToString('N')}
+    $r.changedFiles=$changed
+    # Retain queued changes across successful unchanged polls.
+    $r.pendingFiles=if($changed.Count){@($previous.pendingFiles+$changed | Where-Object {$_ -in $files} | Sort-Object -Unique)}else{@($previous.pendingFiles | Where-Object {$_ -in $files})}
+}else{
+    $monitor=ReadPrevious (Join-Path $root 'Last-Monitor.json')
+    $r.attemptedToken=$previous.attemptedToken
+    $r.lastAttemptUtc=$previous.lastAttemptUtc
+    $r.lastFullAttemptUtc=$previous.lastFullAttemptUtc
+    $now=[DateTimeOffset]::UtcNow
+    $requested=[bool]$monitor.changeToken -and $monitor.changeToken -ne $previous.attemptedToken
+    $fullDue=-not $previous.lastFullAttemptUtc -or ($now-[DateTimeOffset]::Parse($previous.lastFullAttemptUtc)).TotalDays -ge 7
+    $cooldown= $previous.lastAttemptUtc -and ($now-[DateTimeOffset]::Parse($previous.lastAttemptUtc)).TotalMinutes -lt 60
+    if(((-not $requested) -and (-not $fullDue)) -or $cooldown){return}
+    $changed=@($monitor.pendingFiles | Where-Object {$_ -in @('ntoskrnl.exe','kernel32.dll','kernelbase.dll','ntdll.dll','user32.dll','advapi32.dll','winload.efi','services.exe')})
+}
+
 function Save {
     $tmp=$p+'.tmp'
     $r | ConvertTo-Json -Depth 7 | Set-Content -LiteralPath $tmp -Encoding UTF8
@@ -32,11 +82,31 @@ try {
         [ordered]@{sampleCount=$events.Count;maxSample=200;sources=@($events | Group-Object ProviderName | Sort-Object Count -Descending | Select-Object -First 10 Name,Count)}
     }
     Record 'update-services' {Get-Service wuauserv,BITS,CryptSvc | Select-Object Name,Status,StartType}
+    if($Mode -eq 'Monitor'){
+        $r.checks+= [ordered]@{name='watched-system-files';status=if($changed.Count){'change-detected'}else{'no-new-change'};result=@($changed)}
+        Save
+    }
     if($Mode -eq 'Repair'){
         $pending=(Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') -or (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired')
         if($pending -or $v.FreeSpace -lt 15GB){
             $r.status='deferred';$r.checks+= [ordered]@{name='repair-gate';status='deferred';result="Pending reboot: $pending; free bytes: $($v.FreeSpace)"}
         }else{
+            $r.lastAttemptUtc=[DateTimeOffset]::UtcNow.ToString('o')
+            if($requested){$r.attemptedToken=$monitor.changeToken}
+            if($fullDue){$r.lastFullAttemptUtc=$r.lastAttemptUtc}
+            Save
+            if($requested -and -not $fullDue -and $changed.Count){
+                # Official targeted SFC: Windows decides whether a protected file requires repair.
+                foreach($name in $changed){
+                    $target=Join-Path ([Environment]::SystemDirectory) $name
+                    $sfc=Join-Path ([Environment]::SystemDirectory) 'sfc.exe'
+                    $output=@(& $sfc "/scanfile=$target" 2>&1 | ForEach-Object {([string]$_).Replace([string][char]0,'')})
+                    $code=$LASTEXITCODE
+                    $r.checks+= [ordered]@{name="SFC targeted: $name";status='completed-review-CBS-log';result=[ordered]@{exitCode=$code;output=@($output | Select-Object -Last 12)}}
+                    Save
+                    if($code -ne 0){$r.status='attention-required'}
+                }
+            }else{
             Import-Module Dism -ErrorAction Stop
             $scan=Repair-WindowsImage -Online -ScanHealth -ErrorAction Stop
             $state=[string]$scan.ImageHealthState
@@ -53,6 +123,7 @@ try {
                 $code=$LASTEXITCODE
                 $r.checks+= [ordered]@{name='SFC scan and repair';status='completed-review-CBS-log';result=[ordered]@{exitCode=$code;output=@($output | Select-Object -Last 25);log='Windows\Logs\CBS\CBS.log'}};Save
                 if($code -ne 0){$r.status='attention-required'}
+            }
             }
         }
     }
