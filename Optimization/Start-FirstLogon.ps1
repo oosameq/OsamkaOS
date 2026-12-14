@@ -93,14 +93,18 @@ if ((Read-Host 'Review OneDrive removal? Type YES') -ceq 'YES') {
     Step 'onedrive' {& (Join-Path $PSScriptRoot 'Remove-SupportedApplication.ps1') -Application OneDrive -Apply}
 }
 # Install the alternative browser before offering Edge removal.
-if ((Read-Host 'Install Google Chrome x64 from official signed MSI? Type YES') -ceq 'YES') {
+if ((Read-Host 'Download and install Google Chrome x64 from official signed MSI? Type YES') -ceq 'YES') {
     Step 'chrome' {
-        Write-Host 'Official source: https://chromeenterprise.google/download/'
-        $msi=(Read-Host 'Full path to downloaded Google Chrome x64 MSI').Trim().Trim('"')
-        if (-not $msi -or $msi.Contains('"') -or $msi -match '[\x00-\x1f]' -or [IO.Path]::GetExtension($msi) -ne '.msi') {throw 'Expected MSI path.'}
-        $file=Get-Item -LiteralPath $msi
-        if ($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) {throw 'Expected regular MSI.'}
-        InvokeMachineModule 'Install-Chrome.ps1' @('-MsiPath',('"{0}"' -f $file.FullName),'-Apply')
+        $mode=Read-Host 'Press Enter to download from Google, or type LOCAL to select an existing MSI'
+        if (-not $mode) {
+            InvokeMachineModule 'Install-Chrome.ps1' @('-Download','-Apply')
+        } elseif ($mode -ceq 'LOCAL') {
+            $msi=(Read-Host 'Full path to downloaded Google Chrome x64 MSI').Trim().Trim('"')
+            if (-not $msi -or $msi.Contains('"') -or $msi -match '[\x00-\x1f]' -or [IO.Path]::GetExtension($msi) -ne '.msi') {throw 'Expected MSI path.'}
+            $file=Get-Item -LiteralPath $msi
+            if ($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) {throw 'Expected regular MSI.'}
+            InvokeMachineModule 'Install-Chrome.ps1' @('-MsiPath',('"{0}"' -f $file.FullName),'-Apply')
+        } else {throw 'Chrome installation cancelled.'}
     }
 }
 $chrome=Join-Path $env:ProgramFiles 'Google\Chrome\Application\chrome.exe'
