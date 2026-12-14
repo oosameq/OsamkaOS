@@ -84,6 +84,7 @@ void refresh(){
  scan(common,L"OsamkaOS-chrome-",L"CHROME-REPORT.json",L"Instalacja Chrome",true,false);
  scan(common,L"OsamkaOS-features-",L"FEATURES-REPORT.json",L"Funkcje opcjonalne",true,false);
  scan(common,L"OsamkaOS-bitlocker-",L"BITLOCKER-REPORT.json",L"BitLocker",true,false);
+ scan(local,L"OsamkaOS-wallpaper-",L"WALLPAPER-REPORT.json",L"Tapeta OsamkaOS",false,false);
  scan(local,L"OsamkaOS-verify-",L"INSTALL-VERIFICATION.json",L"Weryfikacja instalacji",false,false);
  scan(local,L"OsamkaOS-firstlogon-",L"OO-COMPARISON.json",L"O&O — porównanie CFG",false,false);
  for(const auto& r:reports)SendMessageW(listBox,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(r.label.c_str()));

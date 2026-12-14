@@ -97,7 +97,7 @@ Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
       <TextBlock Text="Sprawdz raporty, przywroc zapisane ustawienia i skonfiguruj pulpit." Foreground="#A5BBD0" Margin="0,8,0,20"/>
       <Button x:Name="Verify" Content="Weryfikacja zainstalowanego systemu" Background="#155887"/>
       <Button x:Name="Control" Content="Otworz OsamkaOS Control"/>
-      <Button x:Name="Wallpaper" Content="Tapeta i personalizacja Windows"/>
+      <Button x:Name="BrandWallpaper" Content="Zastosuj oryginalna tapete OsamkaOS"/><Button x:Name="Wallpaper" Content="Tapeta i personalizacja Windows"/>
       <Button x:Name="Updates" Content="Windows Update"/>
      </StackPanel>
     </Grid>
@@ -130,7 +130,7 @@ $timer.Add_Tick({
 })
 function LaunchModule([string]$Name,[string[]]$Arguments,[bool]$Elevated=$false) {
     if ($script:process) {return}
-    if ($Name -notin @('Start-FirstLogon.ps1','Set-PerformanceProfile.ps1','Set-UserProfile.ps1','Install-Chrome.ps1','Remove-SupportedApplication.ps1','Manage-BitLocker.ps1','Verify-InstalledSystem.ps1','Set-OptionalFeatures.ps1')) {throw 'Unsupported module.'}
+    if ($Name -notin @('Start-FirstLogon.ps1','Set-PerformanceProfile.ps1','Set-UserProfile.ps1','Install-Chrome.ps1','Remove-SupportedApplication.ps1','Manage-BitLocker.ps1','Verify-InstalledSystem.ps1','Set-OptionalFeatures.ps1','Set-OsamkaWallpaper.ps1')) {throw 'Unsupported module.'}
     $file=Join-Path $PSScriptRoot $Name
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {$script:status.Text="Brak modulu: $Name";return}
     $exe=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
@@ -197,12 +197,20 @@ function OpenExternal([string]$Target) {
 (Element 'GameMode').Add_Click({OpenExternal 'ms-settings:gaming-gamemode'})
 (Element 'Startup').Add_Click({OpenExternal 'ms-settings:startupapps'})
 (Element 'OO').Add_Click({OpenExternal 'https://www.oo-software.com/en/shutup10'})
+(Element 'BrandWallpaper').Add_Click({LaunchModule 'Set-OsamkaWallpaper.ps1' @('-Apply')})
 (Element 'Wallpaper').Add_Click({OpenExternal 'ms-settings:personalization-background'})
 (Element 'Updates').Add_Click({OpenExternal 'ms-settings:windowsupdate'})
 if (-not $accountOk) {
-    foreach ($n in @('ApplyPerformance','Visual','ApplyPrivacy','Chrome','Edge','OneDrive','BitLocker','Features','NativeFeatures','GameMode','Startup','Verify','Control','Wallpaper','Updates')) {(Element $n).IsEnabled=$false}
+    foreach ($n in @('ApplyPerformance','Visual','ApplyPrivacy','Chrome','Edge','OneDrive','BitLocker','Features','NativeFeatures','GameMode','Startup','Verify','Control','BrandWallpaper','Wallpaper','Updates')) {(Element $n).IsEnabled=$false}
     $script:status.Text='Zaloguj sie na wybrane konto lokalne lub otworz pelny kreator, aby je skonfigurowac.'
 }
 $window.Add_Closing({param($sender,$eventArgs) if ($script:process) {$eventArgs.Cancel=$true}})
+if ([Windows.SystemParameters]::ClientAreaAnimation) {
+    $window.Opacity=0.0
+    $window.Add_Loaded({
+        $animation=[Windows.Media.Animation.DoubleAnimation]::new(0.0,1.0,[Windows.Duration]::new([TimeSpan]::FromMilliseconds(320)))
+        $window.BeginAnimation([Windows.UIElement]::OpacityProperty,$animation)
+    })
+}
 $window.ShowDialog() | Out-Null
 $timer.Stop()
